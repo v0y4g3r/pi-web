@@ -1,8 +1,7 @@
-import { execFile } from "child_process";
 import fs from "fs";
 import path from "path";
-import { promisify } from "util";
 import { TEXT_PREVIEW_MAX_BYTES } from "./file-types";
+import { findRepositoryRoot, isRelativeWithin, isWithinPath, runGit as git, toGitPath } from "./git-exec";
 import type {
   GitFileDiffResponse,
   GitFileStatus,
@@ -13,48 +12,15 @@ import {
   parseGitPorcelainV1,
   type GitPorcelainEntry,
 } from "./git-status";
-import { projectGitEnvironment } from "./git-environment";
 import { resolveExistingPath } from "./paths";
 
-const execFileAsync = promisify(execFile);
-const GIT_TIMEOUT_MS = 10_000;
-const GIT_STATUS_MAX_BUFFER = 8 * 1024 * 1024;
 // A diff is bounded by its own output, never by the size of the file it describes.
 // A 1 MiB patch is already far past what the viewer can usefully render.
 const GIT_DIFF_MAX_BYTES = 1024 * 1024;
 
-async function git(cwd: string, args: string[], maxBuffer = GIT_STATUS_MAX_BUFFER): Promise<string> {
-  const { stdout } = await execFileAsync("git", ["-C", cwd, ...args], {
-    timeout: GIT_TIMEOUT_MS,
-    maxBuffer,
-    env: projectGitEnvironment(),
-  });
-  return stdout;
-}
-
-async function findRepositoryRoot(cwd: string): Promise<string | null> {
-  try {
-    return (await git(cwd, ["rev-parse", "--show-toplevel"])).replace(/\r?\n$/, "") || null;
-  } catch {
-    return null;
-  }
-}
-
-function isWithinPath(parent: string, target: string): boolean {
-  return isRelativeWithin(path.relative(path.resolve(parent), path.resolve(target)));
-}
-
-/** Whether a `path.relative()` answer stays inside the folder it was taken from. */
-function isRelativeWithin(relative: string): boolean {
-  return relative === "" || (!relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative));
-}
-
+/** Hands the event loop back between long synchronous stretches (#1584). */
 function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));
-}
-
-function toGitPath(filePath: string): string {
-  return filePath.split(path.sep).join("/");
 }
 
 async function readStatusEntries(
