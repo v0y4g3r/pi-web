@@ -1,8 +1,14 @@
 "use client";
 
 import { useMemo, useState, type CSSProperties } from "react";
+import { vs, vscDarkPlus } from "react-syntax-highlighter/dist/cjs/styles/prism";
+import renderSyntaxNode from "react-syntax-highlighter/dist/esm/create-element";
 import { useI18n } from "@/hooks/useI18n";
+import { usePrismLanguages } from "@/hooks/usePrismLanguages";
+import { useTheme } from "@/hooks/useTheme";
+import { languageForPath } from "@/lib/file-language";
 import { formatGitLineReference } from "@/lib/git-reference";
+import { highlightGitDiff, type TokenNode } from "@/lib/prism-diff";
 import {
   diffGapLabel,
   parseUnifiedPatch,
@@ -29,6 +35,26 @@ const CODE_STYLE: CSSProperties = {
   fontSize: 12,
   lineHeight: "19px",
 };
+
+/** Past this many lines the diff stays plain, as the file viewer's source does. */
+const DIFF_HIGHLIGHT_MAX_LINES = 1_000;
+
+type SyntaxNode = Parameters<typeof renderSyntaxNode>[0]["node"];
+
+/** The highlighter's tokens for one line, drawn with the theme's colours. */
+function TokenSpans({ tokens, dark }: { tokens: TokenNode[]; dark: boolean }) {
+  const stylesheet = dark ? vscDarkPlus : vs;
+  return (
+    <>
+      {tokens.map((token, index) => renderSyntaxNode({
+        node: token as unknown as SyntaxNode,
+        stylesheet,
+        useInlineStyles: true,
+        key: `token-${index}`,
+      }))}
+    </>
+  );
+}
 
 const LINE_NUMBER_STYLE: CSSProperties = {
   width: 46,
@@ -75,11 +101,15 @@ function SplitCell({
   cell,
   side,
   selected,
+  tokens,
+  dark,
   onSelect,
 }: {
   cell: SplitDiffCell;
   side: Side;
   selected: boolean;
+  tokens?: TokenNode[];
+  dark: boolean;
   onSelect?: (lineNo: number, shiftKey: boolean) => void;
 }) {
   const clickable = cell.lineNo !== null && onSelect !== undefined;
@@ -112,7 +142,7 @@ function SplitCell({
           color: "var(--text)",
         }}
       >
-        {cell.text || "\u00a0"}
+        {tokens ? <TokenSpans tokens={tokens} dark={dark} /> : cell.text || "\u00a0"}
       </span>
     </div>
   );
@@ -123,12 +153,16 @@ function UnifiedLine({
   side,
   lineNo,
   selected,
+  tokens,
+  dark,
   onSelect,
 }: {
   line: UnifiedDiffLine;
   side: Side;
   lineNo: number | null;
   selected: boolean;
+  tokens?: TokenNode[];
+  dark: boolean;
   onSelect: (lineNo: number, shiftKey: boolean) => void;
 }) {
   const clickable = lineNo !== null;
@@ -163,7 +197,7 @@ function UnifiedLine({
         {prefix}
       </span>
       <span style={{ flexShrink: 0, paddingRight: 8, whiteSpace: "pre", color: "var(--text)" }}>
-        {line.text || "\u00a0"}
+        {tokens ? <TokenSpans tokens={tokens} dark={dark} /> : line.text || "\u00a0"}
       </span>
     </div>
   );
@@ -219,10 +253,20 @@ function selectableLines(file: SplitDiffFile | null, layout: GitDiffLayout): Sel
  */
 export function GitDiffView({ patch, path, shortSha, layout, onCopyReference }: Props) {
   const { t } = useI18n();
+  const { isDark } = useTheme();
   const [selection, setSelection] = useState<Selection | null>(null);
 
   const file = useMemo(() => parseUnifiedPatch(patch)?.[0] ?? null, [patch]);
   const unified = useMemo(() => (file ? unifiedDiffLines(file) : []), [file]);
+  // The grammar loads in a chunk of its own (lib/prism-languages.ts); until it
+  // is there, and past the line cap, the diff renders as plain text.
+  const language = useMemo(() => languageForPath(path), [path]);
+  const prismReady = usePrismLanguages(language !== "text");
+  const tokens = useMemo(() => {
+    if (!file || !prismReady || language === "text" || file.rows.length > DIFF_HIGHLIGHT_MAX_LINES) return null;
+    return highlightGitDiff(file, language);
+  }, [file, language, prismReady]);
+  const lineTokens = (side: Side, lineNo: number | null) => (tokens && lineNo !== null ? tokens[side].get(lineNo) : undefined);
   const selectables = useMemo(() => selectableLines(file, layout), [file, layout]);
   const indexByKey = useMemo(
     () => new Map(selectables.map((line, index) => [lineKey(line.side, line.lineNo), index])),
@@ -283,12 +327,16 @@ export function GitDiffView({ patch, path, shortSha, layout, onCopyReference }: 
                 cell={row.left}
                 side="old"
                 selected={isSelected("old", row.left.lineNo)}
+                tokens={lineTokens("old", row.left.lineNo)}
+                dark={isDark}
                 onSelect={(lineNo, shiftKey) => handleLineClick("old", lineNo, shiftKey)}
               />
               <SplitCell
                 cell={row.right}
                 side="new"
                 selected={isSelected("new", row.right.lineNo)}
+                tokens={lineTokens("new", row.right.lineNo)}
+                dark={isDark}
                 onSelect={(lineNo, shiftKey) => handleLineClick("new", lineNo, shiftKey)}
               />
             </div>
@@ -311,6 +359,8 @@ export function GitDiffView({ patch, path, shortSha, layout, onCopyReference }: 
             side={side}
             lineNo={lineNo}
             selected={isSelected(side, lineNo)}
+            tokens={lineTokens(side, lineNo)}
+            dark={isDark}
             onSelect={(selectedLineNo, shiftKey) => handleLineClick(side, selectedLineNo, shiftKey)}
           />
         );
