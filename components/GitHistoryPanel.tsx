@@ -4,12 +4,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useElementWidth } from "@/hooks/useElementWidth";
 import { useGitCommitDetail } from "@/hooks/useGitCommitDetail";
 import { useGitLog } from "@/hooks/useGitLog";
+import { useGitRange } from "@/hooks/useGitRange";
 import { useI18n } from "@/hooks/useI18n";
 import { copyText } from "@/lib/clipboard";
 import { buildGitGraph, gitGraphLaneCount } from "@/lib/git-graph";
 import type { GitLogScope } from "@/lib/git-types";
+import { GitBranchPicker, type GitBranchOption } from "./GitBranchPicker";
 import { GitCommitDetailPane } from "./GitCommitDetailPane";
 import { GitCommitList } from "./GitCommitList";
+import { GitRangeChanges } from "./GitRangeChanges";
 import type { GitDiffLayout } from "./GitDiffView";
 import { GitPanelButton } from "./GitPanelButton";
 
@@ -50,6 +53,13 @@ export function GitHistoryPanel({ cwd }: Props) {
 
   const [scope, setScope] = useState<GitLogScope>({ kind: "current" });
   const history = useGitLog(cwd, scope);
+  // A base turns the panel into "everything the compared branch changed since
+  // it diverged from that base"; null keeps the commit list. The target is the
+  // other side: null compares the checked-out branch, a name compares that
+  // branch instead (neither side has to be checked out).
+  const [base, setBase] = useState<string | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const range = useGitRange(cwd, base, target, t);
   const commits = useMemo(() => history.log?.commits ?? [], [history.log]);
 
   const [selectedSha, setSelectedSha] = useState<string | null>(null);
@@ -119,14 +129,43 @@ export function GitHistoryPanel({ cwd }: Props) {
     Math.max(380, (width ?? 900) / 2),
   );
 
-  const scopeValue = scope.kind === "current"
-    ? "current"
-    : scope.kind === "all"
-      ? "all"
-      : `branch:${scope.name}`;
+  const currentBranch = history.log?.currentBranch ?? null;
+  // The two sides trade places; the checked-out branch stands in for an empty
+  // target, so a swap from HEAD is still a concrete pair of names.
+  const swapSides = () => {
+    if (!base) return;
+    const otherSide = target ?? currentBranch;
+    if (!otherSide) return;
+    setTarget(base);
+    setBase(otherSide);
+  };
+
+  // The pickers list a branch's name with its short id; the menu's filter
+  // searches both, so a branch is found by either (#compare).
   const branches = history.log?.branches ?? [];
   const localBranches = branches.filter((branch) => !branch.remote);
   const remoteBranches = branches.filter((branch) => branch.remote);
+  const branchOptions: GitBranchOption[] = [...localBranches, ...remoteBranches].map((branch) => ({
+    value: branch.name,
+    label: branch.name,
+    note: branch.shortSha,
+    branch: true,
+  }));
+  const scopeValue = scope.kind === "branch" ? `branch:${scope.name}` : scope.kind;
+  const scopeOptions: GitBranchOption[] = [
+    {
+      value: "current",
+      label: `${t("git.scopeCurrent")}${currentBranch ? ` · ${currentBranch}` : ""}`,
+      note: history.log?.headSha?.slice(0, 7),
+    },
+    { value: "all", label: t("git.scopeAll") },
+    ...branchOptions.map((option) => ({ ...option, value: `branch:${option.value}` })),
+  ];
+  const baseOptions: GitBranchOption[] = [{ value: "", label: t("git.noCompare") }, ...branchOptions];
+  const targetOptions: GitBranchOption[] = [
+    { value: "", label: currentBranch ? t("git.compareTargetCurrent", { name: currentBranch }) : t("git.compareTarget") },
+    ...branchOptions,
+  ];
 
   const toolbar = (
     <div
@@ -140,46 +179,52 @@ export function GitHistoryPanel({ cwd }: Props) {
         flexShrink: 0,
       }}
     >
-      <select
-        value={scopeValue}
-        onChange={(event) => handleScopeChange(event.target.value)}
-        title={t("git.scopeLabel")}
-        aria-label={t("git.scopeLabel")}
-        style={{
-          minWidth: 0,
-          maxWidth: 220,
-          height: 22,
-          padding: "0 4px",
-          borderRadius: 5,
-          border: "1px solid var(--border)",
-          background: "var(--bg)",
-          color: "var(--text)",
-          fontSize: 11,
-        }}
-      >
-        <option value="current">
-          {t("git.scopeCurrent")}{history.log?.currentBranch ? ` · ${history.log.currentBranch}` : ""}
-        </option>
-        <option value="all">{t("git.scopeAll")}</option>
-        {localBranches.length > 0 && (
-          <optgroup label={t("git.localBranches")}>
-            {localBranches.map((branch) => (
-              <option key={branch.name} value={`branch:${branch.name}`}>{branch.name}</option>
-            ))}
-          </optgroup>
-        )}
-        {remoteBranches.length > 0 && (
-          <optgroup label={t("git.remoteBranches")}>
-            {remoteBranches.map((branch) => (
-              <option key={branch.name} value={`branch:${branch.name}`}>{branch.name}</option>
-            ))}
-          </optgroup>
-        )}
-      </select>
+      {base === null && (
+        <GitBranchPicker
+          name="scope"
+          label={t("git.scopeLabel")}
+          value={scopeValue}
+          options={scopeOptions}
+          placeholder={t("git.scopeCurrent")}
+          onChange={handleScopeChange}
+        />
+      )}
+      <GitBranchPicker
+        name="base"
+        label={t("git.compareBase")}
+        value={base ?? ""}
+        options={baseOptions}
+        placeholder={t("git.compareBase")}
+        active={base !== null}
+        onChange={(value) => setBase(value || null)}
+      />
+      {base !== null && (
+        <>
+          <span aria-hidden="true" style={{ color: "var(--text-dim)", flexShrink: 0 }}>→</span>
+          <GitBranchPicker
+            name="target"
+            label={t("git.compareTarget")}
+            value={target ?? ""}
+            options={targetOptions}
+            placeholder={currentBranch ? t("git.compareTargetCurrent", { name: currentBranch }) : t("git.compareTarget")}
+            onChange={(value) => setTarget(value || null)}
+          />
+          <GitPanelButton
+            title={t("git.compareSwap")}
+            onClick={swapSides}
+            disabled={!currentBranch && !target}
+          >
+            ⇄
+          </GitPanelButton>
+        </>
+      )}
       <GitPanelButton
         title={t("git.refresh")}
-        onClick={history.refresh}
-        disabled={history.loading}
+        onClick={() => {
+          if (base === null) history.refresh();
+          else range.refresh();
+        }}
+        disabled={base === null ? history.loading : range.state.status === "loading"}
         variant="bordered"
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -187,9 +232,9 @@ export function GitHistoryPanel({ cwd }: Props) {
           <path d="M21 3v6h-6" />
         </svg>
       </GitPanelButton>
-      {commits.length > 0 && (
+      {base === null && commits.length > 0 && (
         <span style={{ fontSize: 10.5, color: "var(--text-dim)", whiteSpace: "nowrap" }}>
-          {t("git.commitCount", { count: commits.length })}
+          {commits.length === 1 ? t("git.commitCountOne") : t("git.commitCount", { count: commits.length })}
         </span>
       )}
       <span style={{ flex: 1 }} />
@@ -212,6 +257,21 @@ export function GitHistoryPanel({ cwd }: Props) {
     }
     if (history.log && !history.log.isGitRepository) {
       return <CenteredNotice>{t("git.notARepository")}</CenteredNotice>;
+    }
+
+    if (base !== null) {
+      return (
+        <GitRangeChanges
+          cwd={cwd}
+          base={base}
+          target={target}
+          state={range.state}
+          narrow={narrow}
+          layout={layout}
+          onLayoutChange={handleLayoutChange}
+          onCopyReference={handleCopyReference}
+        />
+      );
     }
 
     const showList = !narrow || !detailOpen;

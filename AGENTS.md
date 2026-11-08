@@ -78,9 +78,11 @@ app/api/
   file-index/route.ts              GET file list for @-mentions
   git/status/route.ts              GET changed files for a cwd
   git/diff/route.ts                GET diff of one changed file
-  git/log/route.ts                 GET ?cwd= the commit log with lanes, refs and the day walk
-  git/commit/route.ts              GET one commit: message, files and stats
-  git/commit-diff/route.ts         GET one commit's file diff (first-parent, split or unified)
+  git/log/route.ts                 GET ?cwd=&limit=&skip=&scope=current|all|branch&branch= commit history + branches
+  git/commit/route.ts              GET ?cwd=&sha= one commit's metadata and changed files
+  git/commit-diff/route.ts         GET ?cwd=&sha=&path=&oldPath= one file's patch in that commit
+  git/range/route.ts               GET ?cwd=&base=&target= what target (default HEAD) changed since the merge base
+  git/range-diff/route.ts          GET ?cwd=&base=&target=&path=&oldPath= one file's patch in that comparison
   worktrees/route.ts               GET/POST/DELETE git worktrees
   terminal/route.ts                POST create a terminal session
   terminal/[id]/route.ts           GET { id, cwd } (404 once closed; stream at [id]/events) | POST input/resize | DELETE kill

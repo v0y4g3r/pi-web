@@ -100,6 +100,31 @@ export interface GitCommitResponse {
   reason?: "not-a-repository" | "not-found" | "unavailable";
 }
 
+/** One end of a comparison: a branch name (or "HEAD") and where it points. */
+export interface GitRangeRef {
+  ref: string;
+  sha: string;
+  shortSha: string;
+}
+
+/** What the second side of a comparison changed since it diverged from a base. */
+export interface GitRangeResponse {
+  supported: boolean;
+  reason?: "not-a-repository" | "not-found" | "no-merge-base" | "unavailable";
+  base?: GitRangeRef;
+  /** The side compared against the base: the branch asked for, else HEAD. */
+  target?: GitRangeRef;
+  /** Where the comparison starts: the base's and the target's common ancestor. */
+  mergeBase?: string;
+  /** Commits on the target that the base lacks. */
+  ahead?: number;
+  /** Commits on the base that the target lacks. */
+  behind?: number;
+  files?: GitCommitFile[];
+  additions?: number;
+  deletions?: number;
+}
+
 export interface GitCommitFileDiffResponse {
   supported: boolean;
   patch?: string;

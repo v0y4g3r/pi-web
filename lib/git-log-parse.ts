@@ -35,7 +35,9 @@ export function parseGitBranchRefs(text: string): GitBranchRef[] {
     const [name, head, shortSha, refname] = line.split("\t");
     if (!name || !refname) continue;
     const remote = refname.startsWith("refs/remotes/");
-    if (remote && name.endsWith("/HEAD")) continue;
+    // A remote's symbolic HEAD is a symref, not a branch: git shortens it to
+    // the bare remote name ("origin"), so decide by its full ref, not the name.
+    if (remote && (refname.endsWith("/HEAD") || name.endsWith("/HEAD"))) continue;
     branches.push({ name, current: head === "*", remote, shortSha: shortSha ?? "" });
   }
   return branches;

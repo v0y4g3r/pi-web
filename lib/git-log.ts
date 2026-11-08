@@ -9,6 +9,7 @@ import {
 import type {
   GitBranchRef,
   GitCommitDetail,
+  GitCommitFile,
   GitCommitFileDiffResponse,
   GitCommitResponse,
   GitLogResponse,
@@ -24,6 +25,10 @@ const FIELD = "\u001f";
 const SHA_PATTERN = /^[0-9a-f]{7,40}$/i;
 /** One file's patch is a panel, not a download. */
 const DIFF_MAX_BUFFER = 4 * 1024 * 1024;
+
+export function isCommitSha(value: string): boolean {
+  return SHA_PATTERN.test(value);
+}
 
 const NO_REPOSITORY: GitLogResponse = {
   isGitRepository: false,
@@ -53,7 +58,7 @@ async function readHead(repositoryRoot: string): Promise<{ currentBranch: string
   };
 }
 
-async function readBranches(repositoryRoot: string): Promise<GitBranchRef[]> {
+export async function readBranches(repositoryRoot: string): Promise<GitBranchRef[]> {
   try {
     const output = await runGit(repositoryRoot, [
       "for-each-ref",
@@ -145,7 +150,8 @@ async function readCommitMeta(repositoryRoot: string, sha: string): Promise<Comm
   };
 }
 
-async function readCommitFiles(repositoryRoot: string, base: string, sha: string): Promise<GitCommitDetail["files"]> {
+/** The files between two commits (or a commit and the empty tree). */
+export async function readDiffFiles(repositoryRoot: string, base: string, sha: string): Promise<GitCommitFile[]> {
   // A merge commit is diffed against its first parent (what it brought in), a
   // root commit against the empty tree, so one command serves every commit.
   const [nameStatus, numstat] = await Promise.all([
@@ -156,7 +162,7 @@ async function readCommitFiles(repositoryRoot: string, base: string, sha: string
 }
 
 export async function getGitCommit(cwd: string, sha: string): Promise<GitCommitResponse> {
-  if (!SHA_PATTERN.test(sha)) return { supported: false, reason: "not-found" };
+  if (!isCommitSha(sha)) return { supported: false, reason: "not-found" };
   const repositoryRoot = await findRepositoryRoot(cwd);
   if (!repositoryRoot) return { supported: false, reason: "not-a-repository" };
   let meta: CommitMeta;
@@ -168,7 +174,7 @@ export async function getGitCommit(cwd: string, sha: string): Promise<GitCommitR
   const base = meta.parents[0] ?? EMPTY_TREE_SHA;
   let files: GitCommitDetail["files"];
   try {
-    files = await readCommitFiles(repositoryRoot, base, meta.sha);
+    files = await readDiffFiles(repositoryRoot, base, meta.sha);
   } catch {
     // Its changes could not be read (an unreadable object, a diff past the
     // buffer): answer that, rather than "this commit changed nothing".
@@ -178,7 +184,7 @@ export async function getGitCommit(cwd: string, sha: string): Promise<GitCommitR
 }
 
 /** A repository-relative path from the browser, or null when it names no path. */
-function normalizeRepositoryPath(value: string): string | null {
+export function normalizeRepositoryPath(value: string): string | null {
   const trimmed = value.trim().replace(/\\/g, "/").replace(/^\/+/, "");
   if (!trimmed) return null;
   if (trimmed.split("/").some((segment) => segment === "" || segment === "..")) return null;
@@ -197,7 +203,7 @@ export async function getGitCommitFileDiff(
   filePath: string,
   oldPath?: string,
 ): Promise<GitCommitFileDiffResponse> {
-  if (!SHA_PATTERN.test(sha)) return { supported: false, reason: "not-found" };
+  if (!isCommitSha(sha)) return { supported: false, reason: "not-found" };
   const relativePath = normalizeRepositoryPath(filePath);
   if (!relativePath) return { supported: false, reason: "not-found" };
   const previousPath = oldPath ? normalizeRepositoryPath(oldPath) : null;
@@ -212,6 +218,20 @@ export async function getGitCommitFileDiff(
     return { supported: false, reason: "not-found" };
   }
 
+  return readFilePatch(repositoryRoot, base, sha, relativePath, previousPath);
+}
+
+/**
+ * One file's patch between two commits: both sides of a rename go to git as
+ * pathspecs (a lone new path reads as an add), and only text hunks are shown.
+ */
+export async function readFilePatch(
+  repositoryRoot: string,
+  from: string,
+  to: string,
+  relativePath: string,
+  previousPath: string | null,
+): Promise<GitCommitFileDiffResponse> {
   let patch: string;
   try {
     patch = await runGit(
@@ -223,10 +243,9 @@ export async function getGitCommitFileDiff(
         "--no-textconv",
         "--unified=3",
         "-M",
-        base,
-        sha,
+        from,
+        to,
         "--",
-        // Both sides of a rename, or git reads it as an add and a delete.
         ...(previousPath && previousPath !== relativePath ? [previousPath] : []),
         relativePath,
       ],
