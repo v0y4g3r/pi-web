@@ -1,18 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import React from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { createJiti } from "jiti";
 
-const jiti = createJiti(import.meta.url, {
-  jsx: { runtime: "automatic" },
-  tsconfigPaths: true,
-});
+const jiti = createJiti(import.meta.url, { jsx: { runtime: "automatic" }, tsconfigPaths: true });
+const React = await jiti.import("react");
+const { renderToStaticMarkup } = await jiti.import("react-dom/server");
+const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 const { AnsiText } = await jiti.import("./AnsiText.tsx");
+const { ExtensionStatusBar } = await jiti.import("./ExtensionStatusBar.tsx");
 
 function toHtml(text) {
   return renderToStaticMarkup(React.createElement(AnsiText, { text }));
 }
+
+const h = React.createElement;
+const url = "https://github.com/GreptimeTeam/greptimedb/pull/10104";
+const label = "⑂ GreptimeTeam/greptimedb#10104";
+// What pi-pr-status sets as its `github-pr` status: SGR + OSC 8, ST-terminated.
+const status = `\x1b[32m\x1b]8;;${url}\x1b\\${label}\x1b]8;;\x1b\\\x1b[39m`;
 
 test("plain text without escapes passes through unchanged", () => {
   assert.equal(toHtml("hello world"), "<span>hello world</span>");
@@ -66,6 +71,41 @@ test("OSC 8 hyperlinks open in a new tab", () => {
     html,
     '<span>Preview: <a target="_blank" rel="noopener noreferrer" href="https://example.com/">example.com</a></span>',
   );
+});
+
+test("an OSC 8 link with a non-ASCII label becomes a link, not escape text", () => {
+  const html = renderToStaticMarkup(h(AnsiText, { text: status }));
+
+  // ansi_up 6 only accepts printable ASCII labels; the label is split out here.
+  assert.match(html, new RegExp(`<a target="_blank" rel="noopener noreferrer" href="${url}">`));
+  assert.match(html, new RegExp(label));
+  assert.doesNotMatch(html, /]8;;|8;;https/);
+});
+
+test("a link's colours and the text around it survive the split", () => {
+  const html = renderToStaticMarkup(h(AnsiText, { text: `before ${status} after` }));
+  assert.match(html, /before /);
+  assert.match(html, / after/);
+  // The label keeps the status's SGR colour (green).
+  assert.match(html, /<a [^>]*><span class="ansi-green-fg">⑂ GreptimeTeam\/greptimedb#10104<\/span><\/a>/);
+});
+
+test("a non-http scheme is shown as its label, never as a link", () => {
+  const html = renderToStaticMarkup(h(AnsiText, { text: "\x1b]8;;javascript:alert(1)\x1b\\click\x1b]8;;\x1b\\" }));
+  assert.doesNotMatch(html, /<a /);
+  assert.match(html, /click/);
+});
+
+test("the status bar's tooltip is the plain label, without escape bytes", () => {
+  const html = renderToStaticMarkup(h(I18nProvider, null, h(ExtensionStatusBar, {
+    statuses: [
+      { key: "github-pr", text: status },
+      { key: "mcp", text: "MCP: 1 server enabled" },
+    ],
+  })));
+
+  assert.match(html, new RegExp(`title="${label} MCP: 1 server enabled"`));
+  assert.match(html, /<a target="_blank"/);
 });
 
 test("link-like text stays escaped", () => {

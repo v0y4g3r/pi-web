@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { AnsiUp } from "ansi_up";
-import { TUI_CURSOR_MARKER_RE } from "@/lib/ansi";
+import { splitAnsiHyperlinks, TUI_CURSOR_MARKER_RE } from "@/lib/ansi";
 
 /**
  * Renders ANSI SGR escape sequences (as emitted by pi extension widgets such
@@ -22,14 +22,32 @@ import { TUI_CURSOR_MARKER_RE } from "@/lib/ansi";
  * OSC 8 hyperlinks open in a new tab, like the links in chat Markdown, so a
  * click never navigates away from the session (#1374). `ansi_up` only emits
  * http(s) links, and with HTML escaped, `<a href="` can only come from it.
+ * ansi_up alone accepts only printable ASCII in a link's label, so the links
+ * are split out first (`splitAnsiHyperlinks()`); their labels go through
+ * ansi_up one by one and may hold any script (pi-pr-status's `⑂ repo#12`).
  */
+
+function escapeHtmlAttribute(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+}
 
 export function AnsiText({ text }: { text: string }) {
   const html = useMemo(() => {
     const ansiUp = new AnsiUp();
     ansiUp.use_classes = true;
+    const renderText = (value: string) =>
+      ansiUp.ansi_to_html(value).replaceAll('<a href="', '<a target="_blank" rel="noopener noreferrer" href="');
+    // The TUI's zero-width markers go first (upstream: reverse-video cursors
+    // ansi_up cannot draw), then the OSC 8 links split out for their labels.
     const cleanText = text.replace(TUI_CURSOR_MARKER_RE, "");
-    return ansiUp.ansi_to_html(cleanText).replaceAll('<a href="', '<a target="_blank" rel="noopener noreferrer" href="');
+    return splitAnsiHyperlinks(cleanText).map((segment) => segment.kind === "link"
+      ? `<a target="_blank" rel="noopener noreferrer" href="${escapeHtmlAttribute(segment.url)}">${renderText(segment.label)}</a>`
+      : renderText(segment.text),
+    ).join("");
   }, [text]);
   return <span dangerouslySetInnerHTML={{ __html: html }} />;
 }
