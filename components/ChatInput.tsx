@@ -901,6 +901,36 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const isMobile = useIsMobile();
   // The controls row under the composer: a finger's 44px on a phone.
   const controlSize = isMobile ? 44 : 32;
+  // The run's stop control. On a desktop it sits in the controls row; on a
+  // phone that row folds behind "More controls", so it is drawn beside that
+  // toggle instead: stopping is what a reader reaches for while a run streams.
+  const stopControl = isStreaming ? (
+    <button
+      onClick={onAbort}
+      title={t("chat.stopAgent")}
+      aria-label={t("chat.stop")}
+      style={{
+        display: "flex", alignItems: "center", justifyContent: "center", gap: 6,
+        padding: isMobile ? "0 10px" : "8px 14px",
+        height: controlSize,
+        background: "rgba(239,68,68,0.08)",
+        border: "1px solid rgba(239,68,68,0.3)",
+        borderRadius: isMobile ? 8 : 9,
+        color: "#ef4444",
+        cursor: "pointer",
+        fontSize: isMobile ? 13 : 12, fontWeight: 600,
+        whiteSpace: "nowrap", letterSpacing: "-0.01em",
+        transition: "background 0.12s",
+      }}
+      onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(239,68,68,0.16)"; }}
+      onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(239,68,68,0.08)"; }}
+    >
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
+        <rect x="1.5" y="1.5" width="7" height="7" rx="1.5" fill="currentColor" />
+      </svg>
+      {t("chat.stop")}
+    </button>
+  ) : null;
   const enterSendMode = useEnterSendMode();
   const [value, setValue] = useState(() => (draftKey ? getDraft(draftKey)?.value ?? "" : ""));
   const [toolDropdownOpen, setToolDropdownOpen] = useState(false);
@@ -3352,6 +3382,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             position: "relative",
             marginLeft: isMobile ? 0 : "auto",
           }}>
+            {isMobile && stopControl}
             {isMobile && (
               <button
                 type="button"
@@ -3367,7 +3398,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  width: "100%",
+                  width: isStreaming ? "auto" : "100%",
                   height: controlSize,
                   padding: "8px 10px",
                   background: "none",
@@ -3640,32 +3671,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
               </div>
             )}
 
-            {isStreaming && (
-              <button
-                onClick={onAbort}
-                 title={t("chat.stopAgent")}
-                style={{
-                  display: "flex", alignItems: "center", gap: 6,
-                  padding: "8px 14px",
-                  height: controlSize,
-                  background: "rgba(239,68,68,0.08)",
-                  border: "1px solid rgba(239,68,68,0.3)",
-                  borderRadius: 9,
-                  color: "#ef4444",
-                  cursor: "pointer",
-                  fontSize: 12, fontWeight: 600,
-                  whiteSpace: "nowrap", letterSpacing: "-0.01em",
-                  transition: "background 0.12s",
-                }}
-                onMouseEnter={(e) => { e.currentTarget.style.background = "rgba(239,68,68,0.16)"; }}
-                onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(239,68,68,0.08)"; }}
-              >
-                <svg width="10" height="10" viewBox="0 0 10 10" fill="none">
-                  <rect x="1.5" y="1.5" width="7" height="7" rx="1.5" fill="currentColor" />
-                </svg>
-                 {t("chat.stop")}
-              </button>
-            )}
+            {!isMobile && stopControl}
 
             {onSoundToggle !== undefined && (
               <button
