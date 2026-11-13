@@ -2,6 +2,7 @@
 
 import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import { formatContextWindow } from "@/lib/model-context";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { SelectorRow } from "./SelectorRow";
 
@@ -11,6 +12,8 @@ export interface ModelSelectorOption {
   providerName?: string;
   modelId: string;
   name: string;
+  /** The effective context window in tokens; printed at the row's right. */
+  contextWindow?: number;
 }
 
 export interface ModelSelectorGroup {
@@ -566,7 +569,13 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
                           onSave: () => saveDefault(option),
                         } : undefined}
                       >
-                        <OptionLabel label={option.name} />
+                        <OptionLabel
+                          label={option.name}
+                          detail={option.contextWindow ? formatContextWindow(option.contextWindow) : undefined}
+                          detailTitle={option.contextWindow
+                            ? t("chat.contextWindowTokens", { tokens: option.contextWindow.toLocaleString() })
+                            : undefined}
+                        />
                       </SelectorRow>
                     );
                   })}
@@ -580,6 +589,26 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
   );
 });
 
-function OptionLabel({ label }: { label: string }) {
-  return <span title={label} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>;
+function OptionLabel({ label, detail, detailTitle }: { label: string; detail?: string; detailTitle?: string }) {
+  if (!detail) {
+    return <span title={label} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>;
+  }
+  return (
+    <span style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0, flex: 1 }}>
+      <span title={label} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>
+      <span
+        title={detailTitle}
+        style={{
+          marginLeft: "auto",
+          flexShrink: 0,
+          color: "var(--text-dim)",
+          fontFamily: "var(--font-mono)",
+          fontSize: 10,
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {detail}
+      </span>
+    </span>
+  );
 }

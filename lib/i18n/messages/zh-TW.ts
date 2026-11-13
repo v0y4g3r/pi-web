@@ -926,6 +926,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.noModels": "沒有模型",
     "chat.switchingModel": "正在切換模型",
     "chat.changeModel": "更換模型",
+    "chat.contextWindowTokens": "上下文視窗：{tokens} tokens",
     "chat.noAvailableModels": "沒有可用模型",
     "chat.noMatchingModels": "找不到相符的模型",
     "chat.saveDefaultModel": "使用並設為新工作階段預設模型",

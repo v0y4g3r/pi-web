@@ -27,6 +27,19 @@ export function withContextWindowOverride<T extends ModelContextConfig>(
   return { ...config, providers };
 }
 
+/**
+ * A model's context window as the picker prints it beside its name: 200K, 1M,
+ * 128K. Rounded to whole thousands so the column stays short.
+ */
+export function formatContextWindow(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return "";
+  if (tokens >= 1_000_000) {
+    // One decimal at most, and no bare ".0": 2^20 prints 1M, not 1.0M.
+    return `${Math.round((tokens / 1_000_000) * 10) / 10}M`;
+  }
+  return `${Math.round(tokens / 1000)}K`;
+}
+
 /** `model` is the override's `provider/modelId`, so a refused save can name the field. */
 export class ContextWindowError extends Error {
   readonly model: string;

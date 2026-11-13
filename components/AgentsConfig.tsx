@@ -206,6 +206,7 @@ export function AgentsConfig({
     providerName: model.providerName,
     modelId: model.id,
     name: model.name,
+    contextWindow: model.contextWindow,
   })), [modelOptions]);
 
   const loadProfiles = useCallback(async (preferredKey?: string) => {

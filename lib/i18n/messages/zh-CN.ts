@@ -926,6 +926,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.noModels": "没有模型",
     "chat.switchingModel": "正在切换模型",
     "chat.changeModel": "更换模型",
+    "chat.contextWindowTokens": "上下文窗口：{tokens} tokens",
     "chat.noAvailableModels": "没有可用模型",
     "chat.noMatchingModels": "没有匹配的模型",
     "chat.saveDefaultModel": "使用并设为新会话默认模型",

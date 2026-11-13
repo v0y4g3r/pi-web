@@ -56,6 +56,9 @@ async function loadModels(cwd: string, scopeAll = false): Promise<ModelsData> {
     // name; models.json providers get theirs from `name` too.
     providerName: providerNames.get(m.provider) ?? m.provider,
     input: m.input,
+    // The effective window: a models.json contextWindow override is already in
+    // the runtime model pi hands us (Settings › Models edits the same field).
+    contextWindow: m.contextWindow,
   }));
   for (const m of visible) {
     const key = `${m.provider}:${m.id}`;

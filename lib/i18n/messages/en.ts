@@ -926,6 +926,7 @@ export const enLocale: LocalePlugin = {
     "chat.noModels": "No models",
     "chat.switchingModel": "Switching model",
     "chat.changeModel": "Change model",
+    "chat.contextWindowTokens": "Context window: {tokens} tokens",
     "chat.noAvailableModels": "No available models",
     "chat.noMatchingModels": "No matching models",
     "chat.saveDefaultModel": "Use and save as default for new chats",
