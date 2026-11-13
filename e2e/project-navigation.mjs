@@ -126,6 +126,43 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         await page.getByText("E2E linked-worktree answer", { exact: true }).waitFor();
         await input.fill("Keep this source-tab draft");
         await showSessions();
+        // The group header's star is the project's favorite (`pin-project`):
+        // last of its actions, on screen while starred, and a starred project
+        // leads the list. The API-pinned project shows it from the start.
+        const starOf = (key) => group(key).locator(".session-tree-group-star");
+        const groupKeys = () => page.locator(".session-tree-row.session-tree-group").evaluateAll((rows) => rows.map((row) => row.dataset.rowKey));
+        const toggleOtherFavorite = async (pinned) => {
+          await group(other.projectKey).hover();
+          // The star changes optimistically; verify persistence after its write answers.
+          const saved = page.waitForResponse((response) => {
+            const request = response.request();
+            if (new URL(response.url()).pathname !== "/api/sessions/ui-state" || request.method() !== "POST") return false;
+            const change = request.postDataJSON();
+            return change.action === "pin-project" && change.projectKey === other.projectKey && change.pinned === pinned;
+          });
+          await starOf(other.projectKey).click();
+          assert.ok((await saved).ok(), "the favorite change was saved");
+          // Unstarring can move the row away from the pointer and hide its button.
+          await starOf(other.projectKey).and(page.locator(`[aria-pressed="${pinned}"]`)).waitFor({ state: "attached" });
+        };
+        assert.equal(await starOf(empty.projectKey).getAttribute("aria-pressed"), "true", "the API-pinned project shows a starred star");
+        const keysBefore = await groupKeys();
+        await toggleOtherFavorite(true);
+        // A star joins the favorites' band, which the list leads: at their top
+        // when none was starred, after the ones already there otherwise.
+        const starredKeys = await groupKeys();
+        const at = starredKeys.indexOf(`group:${other.projectKey}`);
+        assert.ok(at >= 0 && starredKeys.slice(0, at).every((key) => key === `group:${empty.projectKey}`), "only an already-starred project may sit above a newly starred one");
+        assert.equal((await api("/api/sessions/ui-state")).state.projects[other.projectKey].root, other.projectRoot, "the star pinned the project with its root");
+        if (!mobile) {
+          await page.mouse.move(1000, 700);
+          assert.equal(await starOf(other.projectKey).isVisible(), true, "a starred project keeps its star on screen");
+          assert.equal(await group(other.projectKey).locator("button[aria-haspopup='menu']").isVisible(), false, "its other actions wait for the pointer");
+        }
+        await toggleOtherFavorite(false);
+        assert.equal((await api("/api/sessions/ui-state")).state.projects[other.projectKey], undefined, "the star takes the project out of the favorites");
+        assert.deepEqual(new Set(await groupKeys()), new Set(keysBefore), "no project lost");
+        console.log(`PASS: ${mobile ? "mobile" : "desktop"} project star favorites the project and leads the list`);
         const sourceUrl = page.url();
         const sourceCwd = await page.locator(".sidebar-new-button").getAttribute("title");
         let fileFrame;

@@ -739,13 +739,6 @@ a.session-tree-main {
   text-overflow: ellipsis;
 }
 
-/* 5px off the name: the toggle's 3px gap is the chevron's. */
-.session-tree-group-pin {
-  flex: none;
-  margin-left: 2px;
-  color: var(--text-dim);
-}
-
 .session-tree-summary {
   display: flex;
   flex: none;
@@ -794,6 +787,18 @@ a.session-tree-main {
   display: flex;
 }
 
+/* A starred project keeps its star on screen: that is the mark saying why it
+   sits above the others. Its other actions still wait for the pointer. */
+.session-tree-group.is-starred .session-tree-group-actions {
+  display: flex;
+}
+
+/* A phone has no hover: its groups always show every action, so only a
+   desktop row falls back to the star alone. */
+.session-tree:not(.is-mobile) .session-tree-group.is-starred:not(:hover):not(.is-active):not(:has(:focus-visible)) .session-tree-group-actions > :not(.session-tree-group-star) {
+  display: none;
+}
+
 .session-tree-group:hover .session-tree-summary,
 .session-tree-group.is-active .session-tree-summary {
   display: none;
@@ -838,6 +843,10 @@ a.session-tree-main {
 .session-tree .session-tree-group-action.is-active {
   background-color: var(--bg-selected);
   color: var(--text);
+}
+
+.session-tree .session-tree-group-star[aria-pressed="true"] {
+  color: var(--accent);
 }
 
 /* In the text column, with the session titles. */

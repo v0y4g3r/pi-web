@@ -15,13 +15,13 @@ export interface SidebarIconProps {
   label?: string;
 }
 
-function SidebarIcon({ size = 13, className, label, strokeWidth = 2, children }: SidebarIconProps & { strokeWidth?: number; children: ReactNode }) {
+function SidebarIcon({ size = 13, className, label, strokeWidth = 2, fill = "none", children }: SidebarIconProps & { strokeWidth?: number; fill?: string; children: ReactNode }) {
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
+      fill={fill}
       stroke="currentColor"
       strokeWidth={strokeWidth}
       strokeLinecap="round"
@@ -73,6 +73,29 @@ export function PinIcon(props: SidebarIconProps) {
     <SidebarIcon {...props}>
       <path d="M12 17v5" />
       <path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+    </SidebarIcon>
+  );
+}
+
+/**
+ * A project's star: outlined while it is not one, filled once it is. Projects
+ * are starred (the sidebar's "favorites"); sessions are pinned, with the pin
+ * above, so the two read apart.
+ */
+export function StarIcon({ filled, ...props }: SidebarIconProps & { filled?: boolean }) {
+  return (
+    <SidebarIcon {...props} fill={filled ? "currentColor" : "none"}>
+      <path d="M12 3.3l2.8 5.6 6.2.9-4.5 4.4 1.1 6.1-5.6-2.9-5.6 2.9 1.1-6.1L3 9.8l6.2-.9z" />
+    </SidebarIcon>
+  );
+}
+
+/** The star struck through: the menu's "Remove from favorites". */
+export function StarOffIcon(props: SidebarIconProps) {
+  return (
+    <SidebarIcon {...props}>
+      <path d="M12 3.3l2.8 5.6 6.2.9-4.5 4.4 1.1 6.1-5.6-2.9-5.6 2.9 1.1-6.1L3 9.8l6.2-.9z" />
+      <path d="m3 3 18 18" />
     </SidebarIcon>
   );
 }

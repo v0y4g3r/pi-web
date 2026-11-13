@@ -140,6 +140,8 @@ import {
   RefreshIcon,
   RestoreIcon,
   SearchIcon,
+  StarIcon,
+  StarOffIcon,
   TerminalIcon,
   TrashIcon,
   UploadIcon,
@@ -2756,8 +2758,8 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       {
         type: "item",
         id: "pin-project",
-        label: t(project.pinned ? "sidebar.unpinProject" : "sidebar.pinProject"),
-        icon: project.pinned ? <PinOffIcon /> : <PinIcon />,
+        label: t(project.pinned ? "sidebar.unfavoriteProject" : "sidebar.favoriteProject"),
+        icon: project.pinned ? <StarOffIcon /> : <StarIcon filled />,
         onSelect: () => { void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned: !project.pinned }); },
       },
       ...nameItems,
@@ -3070,6 +3072,12 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       if (rootId) focusAfterCommit(() => familyRowButton(rootId));
     },
     onGroupNew: handleGroupNew,
+    // A favorite's star sits in the group header, last of its actions (it
+    // stays on screen while starred, sidebar.css); its projects always lead
+    // the list (buildSessionTree's pinned band).
+    onToggleGroupPin: (project: SidebarProject) => {
+      void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned: !project.pinned });
+    },
     onGroupMenu: handleGroupMenu,
     onPinEmptyGroup: (project: SidebarProject) => {
       void applyUiState({ action: "pin-project", projectKey: project.key, root: project.root, pinned: true });

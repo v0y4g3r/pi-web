@@ -45,10 +45,10 @@ import {
   ChevronIcon,
   FolderPlusIcon,
   MoreIcon,
-  PinIcon,
   PlusIcon,
   RestoreIcon,
   SpinnerIcon,
+  StarIcon,
   TrashIcon,
 } from "./SidebarIcons";
 
@@ -138,8 +138,10 @@ export interface SessionTreeProps {
   onDeleteCancel(): void;
   /** A group's "+": a new session in that project at once. */
   onGroupNew(project: SidebarProject): void;
+  /** A group's star: the project joins the favorites, or leaves them. */
+  onToggleGroupPin(project: SidebarProject): void;
   onGroupMenu(project: SidebarProject, opener: HTMLElement): void;
-  /** An unpinned empty group's "Pin to keep": without sessions, only a pin keeps it listed. */
+  /** An unstarred empty group's "Star to keep": without sessions, only a star keeps it listed. */
   onPinEmptyGroup(project: SidebarProject): void;
   /** An archive header's toggle; `all` (Alt+click): every archive group follows this one. */
   onToggleArchiveGroup?(projectKey: string, all: boolean): void;
@@ -495,7 +497,6 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
           <span className="session-tree-group-toggle">
             <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${ghostRow.expanded ? " is-open" : ""}`} />
             <span className="session-tree-group-name">{ghostProject.name}</span>
-            {ghostProject.pinned && <PinIcon size={10} className="session-tree-group-pin" />}
           </span>
         </div>
       )}
@@ -929,6 +930,7 @@ const GroupRowView = memo(function GroupRowView({
   const className = [
     "session-tree-row session-tree-group",
     project.current ? "is-current" : "",
+    project.pinned ? "is-starred" : "",
     menuOpen ? "is-active" : "",
     dragPhase === "armed" ? "is-drag-armed" : "",
   ].filter(Boolean).join(" ");
@@ -982,7 +984,6 @@ const GroupRowView = memo(function GroupRowView({
             below it do and every header's chevron lines up. */}
         <ChevronIcon size={12} strokeWidth={3} className={`session-tree-chevron${expanded ? " is-open" : ""}`} />
         <span className="session-tree-group-name">{project.name}</span>
-        {project.pinned && <PinIcon size={10} className="session-tree-group-pin" label={t("sidebar.pinnedProject")} />}
         {!expanded && <ActivitySummary running={row.running} awaiting={row.awaiting} unread={row.unread} t={t} />}
       </button>
       <span className="session-tree-group-actions">
@@ -1011,6 +1012,23 @@ const GroupRowView = memo(function GroupRowView({
           }}
         >
           <MoreIcon size={13} />
+        </button>
+        {/* Last, at the header's right edge, and kept on screen while starred
+            (sidebar.css): a favorite's star is the mark saying why the
+            project sits above the others, and the actions before it still
+            wait for the pointer, so the star does not move either. */}
+        <button
+          type="button"
+          className="session-tree-group-action session-tree-group-star"
+          aria-pressed={project.pinned}
+          aria-label={t(project.pinned ? "sidebar.unfavoriteProject" : "sidebar.favoriteProject")}
+          title={t(project.pinned ? "sidebar.unfavoriteProject" : "sidebar.favoriteProject")}
+          onClick={(event) => {
+            event.stopPropagation();
+            handlers.current.onToggleGroupPin(project);
+          }}
+        >
+          <StarIcon size={13} filled={project.pinned} />
         </button>
       </span>
     </div>
@@ -1126,7 +1144,7 @@ const PlainRowView = memo(function PlainRowView({
               className="session-tree-more-toggle"
               onClick={() => handlers.current.onPinEmptyGroup(row.project)}
             >
-              {t("sidebar.pinToKeep")}
+              {t("sidebar.starToKeep")}
             </button>
           )}
         </div>
