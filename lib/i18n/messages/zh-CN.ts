@@ -54,6 +54,7 @@ export const zhCNLocale: LocalePlugin = {
     "settings.enterSendMode": "发送按键",
     "settings.enterSendModeEnter": "Enter",
     "settings.enterSendModeCtrlEnter": "Ctrl/Cmd+Enter",
+    "settings.enterSendModeAltEnter": "Alt/Option+Enter",
     "settings.steeringMode": "引导消息",
     "settings.followUpMode": "后续消息",
     "settings.queueModeOneAtATime": "逐条送达",

@@ -439,6 +439,17 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
                 />
                 <span className="settings-send-mode-label">{t("settings.enterSendModeCtrlEnter")}</span>
               </label>
+              <label className="settings-send-mode-option">
+                <input
+                  type="radio"
+                  name="enter-send-mode"
+                  value="altEnter"
+                  checked={enterSendMode === "altEnter"}
+                  onChange={() => setEnterSendMode("altEnter")}
+                  className="sr-only"
+                />
+                <span className="settings-send-mode-label">{t("settings.enterSendModeAltEnter")}</span>
+              </label>
             </div>
           </div>
           {QUEUE_MODE_SETTINGS.map(([key, heading]) => (

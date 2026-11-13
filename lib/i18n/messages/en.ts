@@ -54,6 +54,7 @@ export const enLocale: LocalePlugin = {
     "settings.enterSendMode": "Send key",
     "settings.enterSendModeEnter": "Enter",
     "settings.enterSendModeCtrlEnter": "Ctrl/Cmd+Enter",
+    "settings.enterSendModeAltEnter": "Alt/Option+Enter",
     "settings.steeringMode": "Steering mode",
     "settings.followUpMode": "Follow-up mode",
     "settings.queueModeOneAtATime": "One at a time",

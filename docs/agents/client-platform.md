@@ -32,6 +32,10 @@
 ## Sidebar breakpoint (`components/AppShell.tsx`)
 - The mobile drawer starts closed on entering the mobile breakpoint. Desktop open state is remembered separately, seeded from the URL's initial `sidebarCollapsed` value and updated only by explicit desktop toggles. Returning to desktop restores that preference; mobile drawer toggles, backdrop clicks and toolbar actions must not replace it.
 
+## Composer send key (`hooks/useEnterSendMode.ts`)
+- Settings › General's "Send key" stores one of three modes in this browser (`pi-enter-send-mode`): `enter` (plain Enter sends, Shift+Enter breaks the line), `ctrlEnter` (Ctrl/Cmd+Enter sends) and `altEnter` (Option/Alt+Enter sends). A phone ignores the setting: its Enter is a line break, so only Ctrl/Cmd+Enter sends, whichever desktop mode is stored.
+- While a run streams the send key steers and the *extra* modifier queues a follow-up: Alt with `enter`/`ctrlEnter`, Ctrl/Cmd with `altEnter` (Alt is the send key there). Menus (slash, `@`, history) and the IME guard still take plain Enter on a desktop keyboard in every mode; a mode whose send key is not plain Enter leaves Enter to insert a line break.
+
 ## Global shortcuts (`hooks/useKeyboardShortcuts.ts`)
 - Ctrl+Alt+N starts a new session in the active project's cwd; `isNewSessionShortcut()` is the one place that decides. The letter (`event.key`) matches, so the shortcut follows the layout. The physical key (`code === "KeyN"`) matches only when `key === "Dead"`: macOS treats Option as a character-input modifier, so `Option+N` is a dead key (`˜`) in the U.S., ABC and British layouts and Chrome reports `key === "Dead"` with `ctrlKey`/`altKey` intact, which a letter-only match never fired on (#1335). Never match `code` alone: Windows reports AltGr as Ctrl+Alt, and where AltGr+N types a character (Polish `ń`) that keydown is the user's text, which `preventDefault()` would swallow.
 - Esc stops the running agent unless the event is already `defaultPrevented` (a nearer Settings, menu or viewer closed on it) or the focus is a `TEXTAREA`/`INPUT`, which ChatInput owns. See [mcp-settings.md](mcp-settings.md) for the Escape stacking that depends on this.

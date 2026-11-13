@@ -54,6 +54,7 @@ export const zhTWLocale: LocalePlugin = {
     "settings.enterSendMode": "傳送按鍵",
     "settings.enterSendModeEnter": "Enter",
     "settings.enterSendModeCtrlEnter": "Ctrl/Cmd+Enter",
+    "settings.enterSendModeAltEnter": "Alt/Option+Enter",
     "settings.steeringMode": "引導訊息",
     "settings.followUpMode": "後續訊息",
     "settings.queueModeOneAtATime": "逐則送達",

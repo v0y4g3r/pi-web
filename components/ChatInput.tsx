@@ -2023,9 +2023,19 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     (e: KeyboardEvent<HTMLTextAreaElement>) => {
       const nativeEvent = e.nativeEvent;
       const enterKey = e.key === "Enter" && !e.shiftKey;
-      const sendShortcut = isMobile || enterSendMode === "ctrlEnter"
-        ? enterKey && (e.ctrlKey || e.metaKey)
-        : enterKey;
+      // The send key from Settings › General: Enter, Ctrl/Cmd+Enter or
+      // Option/Alt+Enter. A phone always needs Ctrl/Cmd+Enter (the soft
+      // keyboard's send key arrives so), whatever the desktop setting says.
+      const commandModifier = e.ctrlKey || e.metaKey;
+      const sendModifier: "none" | "command" | "alt" = isMobile
+        ? "command"
+        : enterSendMode === "ctrlEnter"
+          ? "command"
+          : enterSendMode === "altEnter"
+            ? "alt"
+            : "none";
+      const sendShortcut = enterKey
+        && (sendModifier === "command" ? commandModifier : sendModifier === "alt" ? e.altKey : true);
       // Popup menus and the IME guard take plain Enter in either send mode on a
       // desktop keyboard. Mobile keyboards insert a line break on Enter, so they
       // keep using the send shortcut there.
@@ -2217,7 +2227,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       if (sendShortcut) {
         e.preventDefault();
         if (isStreaming && (onSteer || onFollowUp)) {
-          sendQueued((e.altKey && onFollowUp) || !onSteer ? "followup" : "steer");
+          // The extra modifier queues a follow-up instead of steering: Alt when
+          // Ctrl/Cmd is the send key, Ctrl/Cmd when Option/Alt is.
+          const followUpKey = sendModifier === "alt" ? commandModifier : e.altKey;
+          sendQueued((followUpKey && onFollowUp) || !onSteer ? "followup" : "steer");
         } else {
           handleSend();
         }

@@ -104,6 +104,17 @@ test("follow-up shortcuts preserve newline, IME, mobile and completion behavior"
     ["an open extension dialog hides history selection", {}, { isStreaming: false, extensionUiOpen: true, historyMenuOpen: true }, "send"],
     ["session completion takes priority", { key: "Tab" }, { hashMenuOpen: true, hashQuery: {}, hashMatches: [{}] }, "hash"],
     ["an open extension dialog hides session completion", { key: "Tab" }, { extensionUiOpen: true, hashMenuOpen: true, hashQuery: {}, hashMatches: [{}] }, "native"],
+    ["Alt+Enter mode: Enter inserts a newline", {}, { enterSendMode: "altEnter", isStreaming: false }, "native"],
+    ["Alt+Enter mode: Alt+Enter sends", { altKey: true }, { enterSendMode: "altEnter", isStreaming: false }, "send"],
+    ["Alt+Enter mode: Alt+Enter steers", { altKey: true }, { enterSendMode: "altEnter" }, "steer"],
+    ["Alt+Enter mode: Ctrl+Alt+Enter follows up", { altKey: true, ctrlKey: true }, { enterSendMode: "altEnter" }, "followup"],
+    ["Alt+Enter mode: Cmd+Alt+Enter follows up", { altKey: true, metaKey: true }, { enterSendMode: "altEnter" }, "followup"],
+    ["Alt+Enter mode: Ctrl+Enter keeps native behavior", { ctrlKey: true }, { enterSendMode: "altEnter", isStreaming: false }, "native"],
+    ["Alt+Enter mode: Enter picks a file", {}, { enterSendMode: "altEnter", atMenuOpen: true, atQuery: {} }, "file"],
+    ["Alt+Enter mode: Enter picks from history", {}, { enterSendMode: "altEnter", historyMenuOpen: true }, "history"],
+    ["Alt+Enter mode: Enter completes an exact slash command instead of sending it", {}, { enterSendMode: "altEnter", isStreaming: false, slashMenuOpen: true, slashQuery: "copy", value: "/copy", displayedSlashCommands: [{ name: "copy", source: "builtin" }] }, "slash"],
+    ["Alt+Enter mode: composition grace blocks the newline", {}, { enterSendMode: "altEnter", lastCompositionEndAtRef: { current: 950 } }, "prevented"],
+    ["mobile ignores Alt+Enter mode for Alt+Enter", { altKey: true }, { enterSendMode: "altEnter", isMobile: true }, "native"],
   ];
   for (const [name, keys, state, expected] of cases) {
     let action = "native";
