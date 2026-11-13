@@ -14,7 +14,7 @@ import { movePanelTab, orderPanelTabs } from "@/lib/panel-tab-order";
 import { dropDeletedFileTabs, openFileTab, retargetFileTabId, retargetFileTabs, saveFileViewerState, saveParkedFileViewerState, switchFileWorkspace, type ParkedFileWorkspace } from "./file-tab-state";
 import { SettingsPanel, SettingsSectionIcon } from "./SettingsPanel";
 import { ProjectTrustDialog, type ProjectTrustFailure } from "./ProjectTrustDialog";
-import { BranchNavigator, hasSessionBranches } from "./BranchNavigator";
+import { BranchNavigator } from "./BranchNavigator";
 import { SystemPromptPanel } from "./SystemPromptPanel";
 import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
 import { AgentMiniStrip } from "./AgentMiniStrip";
@@ -361,7 +361,6 @@ export function AppShell() {
   const [branchActiveLeafId, setBranchActiveLeafId] = useState<string | null>(null);
   const [branchSwitchLocked, setBranchSwitchLocked] = useState(false);
   const branchLeafChangeFnRef = useRef<((leafId: string | null) => void) | null>(null);
-  const sessionHasBranches = hasSessionBranches(branchTree);
 
   const handleBranchDataChange = useCallback((tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => {
     setBranchTree(tree);
@@ -444,12 +443,6 @@ export function AppShell() {
   // Single active panel — only one dropdown open at a time
   const [activeTopPanel, setActiveTopPanel] = useState<"agents" | "branches" | "system" | "tools" | "session" | "debug" | null>(null);
   const [topPanelPos, setTopPanelPos] = useState<{ top: number; left: number; width: number } | null>(null);
-
-  useEffect(() => {
-    if (!sessionHasBranches) {
-      setActiveTopPanel((panel) => panel === "branches" ? null : panel);
-    }
-  }, [sessionHasBranches]);
 
   useEffect(() => {
     if (!activeSessionFamily) {
@@ -2089,7 +2082,7 @@ export function AppShell() {
           );
         })()}
         {!(mobile && isNarrowMobile) && renderAgentsButton(mobile)}
-        {sessionHasBranches && (mobile ? (
+        {(mobile ? (
           <button
             type="button"
             onClick={() => toggleTopPanel("branches", true)}
@@ -2126,6 +2119,7 @@ export function AppShell() {
             open={activeTopPanel === "branches"}
             onToggle={() => toggleTopPanel("branches")}
             hasSession
+            sessionId={selectedSession?.id ?? null}
           />
         ))}
         <button
@@ -2738,7 +2732,7 @@ export function AppShell() {
           )}
           {!isMobile && renderGitButton(false)}
           {!isMobile && renderMainFileToggle(false)}
-          {isMobile && sessionHasBranches && (
+          {isMobile && (
             <BranchNavigator
               tree={branchTree}
               activeLeafId={branchActiveLeafId}
@@ -2751,6 +2745,7 @@ export function AppShell() {
               onToggle={() => toggleTopPanel("branches")}
               hasSession={showChat}
               hideInlineButton
+              sessionId={selectedSession?.id ?? null}
             />
           )}
           {/* Top panel dropdown — shared, only one active at a time */}

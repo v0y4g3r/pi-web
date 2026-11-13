@@ -356,6 +356,19 @@ export interface SessionTreeNode {
   branchPreview?: BranchPreview;
 }
 
+/** A folded entry's bounded label, as the branch panel prints it. */
+export interface SessionEntryLabel {
+  id: string;
+  type: string;
+  /** The message's role: user, assistant, toolResult, system, … */
+  role?: string;
+  text?: string;
+  /** A tool result, or an assistant message that calls a tool. */
+  tool?: boolean;
+  /** A tool result's tool name (bash, read, …). */
+  toolName?: string;
+}
+
 export interface SessionInfo {
   path: string;
   id: string;

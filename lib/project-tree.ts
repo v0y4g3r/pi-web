@@ -92,7 +92,11 @@ function appendPreviewText(current: string, value: unknown): string {
   return prefix + normalized.slice(0, remaining);
 }
 
-function previewForEntry(entry: ProjectableEntry): BranchPreview | undefined {
+/**
+ * A row's bounded label for one entry: the branch panel prints these, and the
+ * entries route answers them for entries the summary tree only names by id.
+ */
+export function previewForEntry(entry: ProjectableEntry): BranchPreview | undefined {
   if (entry.type !== "message" || !isRecord(entry.message) || typeof entry.message.role !== "string") {
     return undefined;
   }
