@@ -375,6 +375,26 @@ test("shows the follow-up shortcut in the button tooltip", () => {
   assert.match(html, /aria-keyshortcuts="Alt\+Enter"/);
 });
 
+test("the stop control sits in the run's row, after steer and follow-up", () => {
+  const renderComposer = (props) => renderToStaticMarkup(
+    React.createElement(I18nProvider, null, React.createElement(ChatInput, {
+      onSend() {}, onAbort() {}, onSteer() {}, onFollowUp() {}, ...props,
+    })),
+  );
+
+  const running = renderComposer({ isStreaming: true });
+  const steer = running.indexOf('aria-label="Steer"');
+  const followUp = running.indexOf('aria-label="Follow-up"');
+  const stop = running.indexOf('aria-label="Stop"');
+  assert.ok(steer > 0 && followUp > steer && stop > followUp, "stop follows steer and follow-up");
+  // One row, not a wrapper of its own: Stop is the follow-up button's next
+  // sibling, with the queue buttons' shape and the label narrow rows hide.
+  assert.match(running, /<\/button><button type="button" title="Stop agent" aria-label="Stop" style="[^"]*padding:7px 12px[^"]*border-radius:8px/);
+  assert.match(running, /aria-label="Stop"[^>]*>[\s\S]*?<span class="chat-composer-run-label">Stop<\/span><\/button>/);
+
+  assert.doesNotMatch(renderComposer({ isStreaming: false }), /aria-label="Stop"/);
+});
+
 test("scrolls a long queue inside its own box, under the count and Recall (#1428)", () => {
   const html = renderToStaticMarkup(
     React.createElement(I18nProvider, null, React.createElement(ChatInput, {
