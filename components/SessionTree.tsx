@@ -273,16 +273,14 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
   }, []);
 
   const offsets = useMemo(() => getRowOffsets(rows, layout), [rows, layout]);
-  // A group header can be dragged to another place in its band (pinned
-  // projects, or the others) when the band has another group.
+  // Only a starred project keeps a place of its own (the others follow their
+  // activity, lib/session-tree.ts), so its header is the one a drag picks up:
+  // when the favorites have another group to move it past.
   const canMoveGroups = Boolean(props.onMoveGroup);
-  const groupsPerBand = useMemo(() => {
-    const count = { pinned: 0, other: 0 };
-    for (const row of rows) {
-      if (row.kind === "group") count[row.project.pinned ? "pinned" : "other"]++;
-    }
-    return count;
-  }, [rows]);
+  const pinnedGroupCount = useMemo(
+    () => rows.filter((row) => row.kind === "group" && row.project.pinned).length,
+    [rows],
+  );
   const groupDrag = useGroupDrag({
     rows,
     offsets,
@@ -472,7 +470,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
                     menuOpen={menuOpen}
                     renaming={renaming}
                     // A header that is a name field is no handle to drag.
-                    canDrag={canMoveGroups && !renaming && groupsPerBand[row.project.pinned ? "pinned" : "other"] > 1}
+                    canDrag={canMoveGroups && !renaming && row.project.pinned && pinnedGroupCount > 1}
                     dragPhase={dragView?.projectKey === row.project.key ? dragView.phase : null}
                     drag={groupDrag.handlers}
                     handlers={handlersRef}

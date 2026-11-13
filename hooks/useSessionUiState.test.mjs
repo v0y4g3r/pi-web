@@ -55,9 +55,9 @@ test("a failed first GET settles loaded but not synced; a write response syncs i
 
   // An accepted write adopts the server's answer: synced.
   answers.push(served(uiState(4, { projectOrder: ["/new", "/old"] })));
-  const write = hook.result.apply({ action: "add-projects", keys: ["/new"] });
+  const write = hook.result.apply({ action: "pin-project", projectKey: "/new", root: "/new", pinned: true });
   hook.flush();
-  assert.deepEqual(hook.result.state.projectOrder, ["/new"], "applied at once");
+  assert.deepEqual(Object.keys(hook.result.state.projects), ["/new"], "applied at once");
   assert.equal(hook.result.synced, false, "not before the server answered");
   assert.equal(await write, true);
   hook.flush();

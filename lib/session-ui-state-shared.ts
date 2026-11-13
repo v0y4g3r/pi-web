@@ -46,10 +46,10 @@ export interface SessionUiState {
   sessions: Record<string, SessionUiFamilyState>;
   projects: Record<string, SessionUiProjectState>;
   /**
-   * projectKeys of the sidebar's groups, top first, pinned and other projects
-   * in one list (each band keeps the relative order of its own keys). Keys of
-   * projects no longer shown stay, so a project that comes back takes its old
-   * place. Absent while empty.
+   * projectKeys of the starred (favorites) projects, top first: the order a
+   * drag gave them. Every other project's place is its activity, which nothing
+   * saves. Keys of projects no longer starred stay, so a project that comes
+   * back a favorite takes its old place. Absent while empty.
    */
   projectOrder?: string[];
   /**
@@ -77,11 +77,9 @@ export type SessionUiStateRequest =
   /** Undo: writes back exact prior values (null = absent). */
   | { action: "restore"; entries: SessionUiFlagsSnapshot[] }
   | { action: "pin-project"; projectKey: string; root: string; pinned: boolean }
-  /** New projects, top first: the ones `projectOrder` lacks go in front of it. Never pushes a key out. */
-  | { action: "add-projects"; keys: string[] }
   /**
-   * A drag or Move up/down: `projectKey` goes right before or after
-   * `anchorKey`. `add` (the moved project's band's unsaved keys, top first) is
+   * A drag or Move up/down among the favorites: `projectKey` goes right before
+   * or after `anchorKey`. `add` (the starred band's unsaved keys, top first) is
    * added first, so the move lands where the user saw it.
    */
   | { action: "move-project"; projectKey: string; anchorKey: string; position: ProjectMovePosition; add: string[] }
@@ -372,11 +370,6 @@ export function parseSessionUiStateRequest(body: unknown): ParseResult {
       if (typeof body.pinned !== "boolean") return { ok: false, error: "pinned must be a boolean" };
       return { ok: true, request: { action: "pin-project", projectKey: body.projectKey, root: body.root, pinned: body.pinned } };
     }
-    case "add-projects": {
-      const keys = parseProjectKeys(body.keys, "keys", false);
-      if (!keys.ok) return keys;
-      return { ok: true, request: { action: "add-projects", keys: keys.keys } };
-    }
     case "move-project": {
       const { projectKey, anchorKey, position } = body;
       if (!isProjectString(projectKey) || !isProjectString(anchorKey)) {
@@ -404,7 +397,7 @@ export function parseSessionUiStateRequest(body: unknown): ParseResult {
       return { ok: true, request: { action: "read", ids: ids.ids } };
     }
     default:
-      return { ok: false, error: "action must be \"set\", \"restore\", \"pin-project\", \"add-projects\", \"move-project\", \"rename-project\" or \"read\"" };
+      return { ok: false, error: "action must be \"set\", \"restore\", \"pin-project\", \"move-project\", \"rename-project\" or \"read\"" };
   }
 }
 
@@ -510,58 +503,14 @@ function missingProjectKeys(order: readonly string[], keys: readonly string[]): 
 }
 
 /**
- * "add-projects": the keys `order` lacks go in front, in their order. Nothing
- * is pushed out, so adding stays idempotent. When not all of them fit, the
- * last ones that do are added: those render right above the saved keys, so
- * the ones left out (unsaved, and unsaved keys render first in their band)
- * keep their place on screen.
- */
-function withProjectsAdded(order: readonly string[], keys: readonly string[]): string[] {
-  const missing = missingProjectKeys(order, keys);
-  let count = order.length;
-  let bytes = orderBytes(order);
-  let first = missing.length;
-  while (first > 0) {
-    const size = orderEntryBytes(missing[first - 1]);
-    if (!orderFits(count + 1, bytes + size)) break;
-    count++;
-    bytes += size;
-    first--;
-  }
-  return [...missing.slice(first), ...order];
-}
-
-/**
  * `key` right before or after `anchor`. A missing anchor goes to the top
- * first, which is where an unsaved project renders.
+ * first, which is where a favorite without a place renders.
  */
 function withProjectMoved(order: readonly string[], key: string, anchor: string, position: ProjectMovePosition): string[] {
   const list = order.filter((item) => item !== key);
   if (!list.includes(anchor)) list.unshift(anchor);
   const index = list.indexOf(anchor);
   list.splice(position === "before" ? index : index + 1, 0, key);
-  return list;
-}
-
-/**
- * Where a project goes when it changes band, next to the boundary: a pin at
- * the bottom of the pinned band (after the last pinned key), an unpin at the
- * top of the others (before the first key not pinned). `pinned` holds the
- * pinned projects after the change.
- */
-function withProjectRebanded(order: readonly string[], key: string, pinned: Record<string, SessionUiProjectState>, nowPinned: boolean): string[] {
-  const list = order.filter((item) => item !== key);
-  let index: number;
-  if (nowPinned) {
-    index = 0;
-    list.forEach((item, position) => {
-      if (hasOwn(pinned, item)) index = position + 1;
-    });
-  } else {
-    index = list.findIndex((item) => !hasOwn(pinned, item));
-    if (index < 0) index = list.length;
-  }
-  list.splice(index, 0, key);
   return list;
 }
 
@@ -624,19 +573,11 @@ export function applySessionUiStateRequest(
         delete next.projects[projectKey];
         changed = true;
       }
-      // A project that changes band gets a saved place next to the boundary
-      // (a new root for a pinned project is no change of band), never at the
-      // cost of another key: a full list leaves a project it lacks unsaved.
-      const rebanded = request.pinned ? previous === undefined : previous !== undefined;
-      if (rebanded && next.projectOrder) {
-        const order = withProjectRebanded(next.projectOrder, projectKey, next.projects, request.pinned);
-        if (orderFits(order.length, orderBytes(order)) && writeProjectOrder(next, order)) changed = true;
-      }
+      // The saved order is the drag's alone: a favorite that never had one
+      // comes first in the band (lib/session-tree.ts), so starring a project
+      // puts it at the top of the favorites without touching the list.
       break;
     }
-    case "add-projects":
-      if (writeProjectOrder(next, withProjectsAdded(next.projectOrder ?? [], request.keys))) changed = true;
-      break;
     case "move-project": {
       const { projectKey, anchorKey, position, add } = request;
       const order = next.projectOrder ?? [];

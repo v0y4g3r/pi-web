@@ -23,7 +23,6 @@ import {
   isGroupExpanded,
   keepOutgoingGroupOpen,
   locateSessionRow,
-  nextProjectKeysToRecord,
   PINNED_MORE_KEY,
   showLessFamilies,
   showMoreFamilies,
@@ -81,7 +80,6 @@ import {
 } from "@/lib/new-session-context";
 import {
   chunkForSessionUiRequests,
-  MAX_PROJECT_ORDER_KEYS,
   MAX_SESSION_UI_IDS_PER_REQUEST,
   type ProjectMovePosition,
   type SessionUiStateRequest,
@@ -594,9 +592,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   // keep the poll from loading the list forever.
   const initialSummaryStartedAtRef = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
-  // The first paint lists summary rows (their time is the file's mtime); the
-  // project order is first saved from the full details.
-  const [sessionDetailsLoaded, setSessionDetailsLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedCwd, setSelectedCwd] = useState<string | null>(null);
   const [homeDir, setHomeDir] = useState<string>("");
@@ -793,7 +788,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
   const {
     state: uiState,
     loaded: uiStateLoaded,
-    synced: uiStateSynced,
     error: uiStateError,
     apply: applyUiStateRequest,
     snapshot: snapshotUiState,
@@ -964,7 +958,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
       // A summary row whose file changed since the last scan is the only one
       // without its details; the others were checked against their file's stat.
       const needsDetails = data.sessions.some((session) => session.detailsPending === true);
-      if (!summary || !needsDetails) setSessionDetailsLoaded(true);
       // Treat the fetched running set as an initial fallback only. Once the
       // lightweight poll is live, a slow session-list fetch cannot overwrite it.
       if (!runningPollAuthoritativeRef.current) {
@@ -1759,31 +1752,6 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     [model.projects],
   );
 
-  // The project order is saved as projects turn up: a project without a place
-  // renders at the top of its band, and saving it puts it at the top of the
-  // list, so nothing moves on screen; from then on only a drag or Move up/down
-  // moves it. The first save (an empty order) records the activity order the
-  // user sees. It waits for real server state (a failed GET leaves the local
-  // state empty: archived projects would count as live) and for the session
-  // details (the summary rows' times are file mtimes). When more keys wait
-  // than one request holds, the bottom ones go first
-  // (nextProjectKeysToRecord): a batch never lands below keys still unsaved.
-  // Each key is sent once per page: a refused save is not retried in a loop,
-  // and keys that do not fit a full list are not sent again and again. A
-  // background save fails quietly (the raw apply, no toast).
-  const recordedOrderKeysRef = useRef(new Set<string>());
-  const projectKeysToRecord = model.projectKeysToRecord;
-  const storedOrderLength = uiState.projectOrder?.length ?? 0;
-  useEffect(() => {
-    if (loading || !uiStateSynced || !sessionDetailsLoaded) return;
-    if (storedOrderLength >= MAX_PROJECT_ORDER_KEYS) return;
-    const recorded = recordedOrderKeysRef.current;
-    const keys = nextProjectKeysToRecord(projectKeysToRecord, recorded, MAX_SESSION_UI_IDS_PER_REQUEST);
-    if (keys.length === 0) return;
-    for (const key of keys) recorded.add(key);
-    void applyUiStateRequest({ action: "add-projects", keys });
-  }, [applyUiStateRequest, loading, projectKeysToRecord, sessionDetailsLoaded, storedOrderLength, uiStateSynced]);
-
   // Every project in the groups' order, then those with sessions but no
   // group (all of them archived, or pinned while the project is not): the
   // project menus of the files tab and of the bar above a fresh composer,
@@ -1882,23 +1850,24 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     showToast(t("sidebar.uiStateFailed", { error: uiStateError ?? "" }));
   }, [uiWriteFailures, uiStateError, showToast, t]);
 
-  // A drop, or Move up/down: the project goes next to another of its band.
-  // Its band's projects without a place are saved first, top to bottom, so
-  // it lands where the user saw it; past one request's worth (a full list, a
-  // move before the first save), the bottom ones, which land where they
-  // show. The moved group is then scrolled into view (a drop past a tall
-  // group, a keyboard move); kept mounted until then, it is still there for
-  // the menu to give focus back to.
+  // A drop, or Move up/down, among the starred projects: the project goes next
+  // to another favorite. The band's favorites without a place are saved
+  // first, top to bottom, so it lands where the user saw it; past one
+  // request's worth, the bottom ones, which land where they show. Every other
+  // project's place is its activity (lib/session-tree.ts), so only stars move.
+  // The moved group is then scrolled into view (a drop past a tall group, a
+  // keyboard move); kept mounted until then, it is still there for the menu to
+  // give focus back to.
   const moveProject = useCallback((projectKey: string, anchorKey: string, position: ProjectMovePosition) => {
     const project = projectByKey.get(projectKey);
     const anchor = projectByKey.get(anchorKey);
     // Pinned or unpinned in another window meanwhile: a move never crosses bands.
-    if (!project || !anchor || project === anchor || project.pinned !== anchor.pinned) return;
-    const add = model.unorderedKeysByBand[project.pinned ? "pinned" : "other"].slice(-MAX_SESSION_UI_IDS_PER_REQUEST);
+    if (!project?.pinned || !anchor?.pinned || project === anchor) return;
+    const add = model.unorderedPinnedKeys.slice(-MAX_SESSION_UI_IDS_PER_REQUEST);
     void applyUiState({ action: "move-project", projectKey, anchorKey, position, add });
     treeRevealIdRef.current += 1;
     setTreeReveal({ id: treeRevealIdRef.current, at: Date.now(), rowKey: `group:${projectKey}` });
-  }, [applyUiState, model.unorderedKeysByBand, projectByKey]);
+  }, [applyUiState, model.unorderedPinnedKeys, projectByKey]);
 
   // With the files below the sessions there are no tabs: whatever would pick
   // one (the archive view, the search's fallback) leaves the saved tab as it
@@ -2737,8 +2706,10 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     const archivedCount = archiveIndex.countByProject.get(project.key) ?? 0;
     const deletable = familiesToDelete(treeSelectionInput, project.key);
     // Within the project's band; disabled at its edges.
-    const up = adjacentProjectMove(model.projects, project.key, "up");
-    const down = adjacentProjectMove(model.projects, project.key, "down");
+    // The starred band alone keeps a place of its own: everything else moves
+    // by activity, so Move up/down exists only for a favorite.
+    const up = project.pinned ? adjacentProjectMove(model.projects, project.key, "up") : null;
+    const down = project.pinned ? adjacentProjectMove(model.projects, project.key, "down") : null;
     const nameItems = projectNameMenuEntries(project).map((id): SidebarMenuItem => (id === "rename-project" ? {
       type: "item",
       id,
