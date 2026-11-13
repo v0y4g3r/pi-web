@@ -13,7 +13,7 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
   });
   await page.route(modelRoute, (route) => route.fulfill({ json: body(models) }));
   const trigger = page.locator(".model-selector.is-toolbar > button");
-  const filter = page.getByRole("textbox", { name: "Filter models…", exact: true });
+  const filter = page.getByRole("combobox", { name: "Filter models…", exact: true });
   // A simulated keyboard: the visual viewport shrinks (and may pan) while the
   // layout viewport, and with it fixed coordinates, keeps its full height.
   const setViewport = (next, notify = true) => page.evaluate(({ next, notify }) => {

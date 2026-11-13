@@ -45,7 +45,7 @@ import { useChatAppearance } from "@/hooks/useChatAppearance";
 import { useFontPreferences } from "@/hooks/useFontPreferences";
 import type { ToolPreset } from "@/lib/tool-presets";
 import { SelectorRow } from "./SelectorRow";
-import { ModelSelector, type ModelSelectorOption } from "./ModelSelector";
+import { ModelSelector, type ModelSelectorHandle, type ModelSelectorOption } from "./ModelSelector";
 
 export { filterModelOptions } from "./ModelSelector";
 
@@ -147,6 +147,8 @@ export interface ChatInputHandle {
   rekeyDraft: (previousKey: string, nextKey: string) => void;
   restoreSubmission: (text: string, images?: ChatDraftImage[], targetDraftKey?: string) => void;
   focus: () => void;
+  /** The global Ctrl+L shortcut: open the model picker as its trigger would. */
+  openModelSelector: () => void;
 }
 
 // "configured" sends no override, so the session follows settings.json defaultTools.
@@ -932,6 +934,8 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     </button>
   ) : null;
   const enterSendMode = useEnterSendMode();
+  // The model picker's imperative handle, for the global Ctrl+L shortcut.
+  const modelSelectorRef = useRef<ModelSelectorHandle>(null);
   const [value, setValue] = useState(() => (draftKey ? getDraft(draftKey)?.value ?? "" : ""));
   const [toolDropdownOpen, setToolDropdownOpen] = useState(false);
   const [thinkingDropdownOpen, setThinkingDropdownOpen] = useState(false);
@@ -1267,6 +1271,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     },
     addImages(files: File[]) {
       processImageFiles(files);
+    },
+    openModelSelector() {
+      modelSelectorRef.current?.open();
     },
   }));
 
@@ -3369,6 +3376,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
             {/* Model selector - visible always, busy while a switch is pending; a switch during a run applies from its next request */}
             {(modelOptions.length > 0 || model || modelError) && onModelChange && (
               <ModelSelector
+                ref={modelSelectorRef}
                 options={modelOptions}
                 value={model}
                 onChange={onModelChange}
@@ -3379,6 +3387,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 onSetDefault={onSetDefaultModel}
                 allOptions={allModelList?.map((m) => ({ provider: m.provider, providerName: m.providerName, modelId: m.id, name: m.name }))}
                 onShowAll={onLoadAllModels}
+                returnFocusTo={textareaRef}
               />
             )}
           </div>

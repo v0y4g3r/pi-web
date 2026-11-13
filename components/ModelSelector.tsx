@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { SelectorRow } from "./SelectorRow";
@@ -42,9 +42,19 @@ interface ModelSelectorProps {
   allOptions?: ModelSelectorOption[] | null;
   /** Set only while `enabledModels` narrows `options`: shows pi's `/model` "scoped | all" row and loads `allOptions`. */
   onShowAll?: () => void;
+  /**
+   * Where focus goes after a choice or Escape: the composer's textarea, so a
+   * reader keeps typing. Falls back to the trigger (a Settings field).
+   */
+  returnFocusTo?: RefObject<HTMLElement | null>;
 }
 
 const MODEL_FILTER_THRESHOLD = 8;
+
+/** The composer's shortcut (Ctrl+L) opens the picker from outside. */
+export interface ModelSelectorHandle {
+  open: () => void;
+}
 
 export function filterModelOptions(options: ModelSelectorOption[], query: string): ModelSelectorOption[] {
   const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -55,6 +65,15 @@ export function filterModelOptions(options: ModelSelectorOption[], query: string
       .toLocaleLowerCase()
       .includes(normalizedQuery)
   ));
+}
+
+/**
+ * The row the arrow keys move to: wraps at either end, and stays at 0 for a
+ * list of one (or none).
+ */
+export function stepModelIndex(current: number, length: number, step: -1 | 1): number {
+  if (length <= 0) return 0;
+  return (current + step + length) % length;
 }
 
 /** Groups in first-appearance order; never re-sorts, so a models.json provider keeps its file's order (#783). */
@@ -78,7 +97,7 @@ export function groupModelOptions(options: ModelSelectorOption[]): ModelSelector
   return groups;
 }
 
-export function ModelSelector({
+export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>(function ModelSelector({
   options,
   value,
   onChange,
@@ -96,10 +115,12 @@ export function ModelSelector({
   onSetDefault,
   allOptions,
   onShowAll,
-}: ModelSelectorProps) {
+  returnFocusTo,
+}, ref) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [anchorRect, setAnchorRect] = useState<{ top: number; right: number; bottom: number; left: number; width: number } | null>(null);
@@ -108,6 +129,18 @@ export function ModelSelector({
   const [showAll, setShowAll] = useState(false);
   const locked = disabled || busy;
   const listed = showAll ? allOptions : options;
+  // One opening path for the trigger click and the Ctrl+L shortcut: the panel
+  // is placed against the trigger's rect either way.
+  const openMenu = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger || locked) return;
+    const rect = trigger.getBoundingClientRect();
+    setAnchorRect({ top: rect.top, right: rect.right, bottom: rect.bottom, left: rect.left, width: rect.width });
+    setShowAll(false);
+    setFilter("");
+    setOpen(true);
+  }, [locked]);
+  useImperativeHandle(ref, () => ({ open: openMenu }), [openMenu]);
   // Options arrive in pi's /model order (orderSelectorModels()); never re-sort
   // them, or a models.json provider loses the order its file gives (#783).
   const filteredOptions = filterModelOptions(listed ?? [], filter);
@@ -121,6 +154,49 @@ export function ModelSelector({
   };
   const modelsByProvider = groupModelOptions(filteredOptions);
 
+  // Keyboard navigation: focus stays in the filter (so typing keeps working)
+  // and the listbox points at the highlighted row with aria-activedescendant.
+  const listboxId = useId();
+  const showClearRow = Boolean(onClear) && !filter.trim();
+  const rows: Array<{ kind: "clear" } | { kind: "option"; option: ModelSelectorOption }> = [
+    ...(showClearRow ? [{ kind: "clear" as const }] : []),
+    ...modelsByProvider.flatMap((group) => group.options.map((option) => ({ kind: "option" as const, option }))),
+  ];
+  const rowSignature = rows.map((row) => (row.kind === "clear" ? "clear" : `${row.option.provider}:${row.option.modelId}`)).join("\n");
+  const optionId = (index: number) => `${listboxId}-option-${index}`;
+  const [activeIndex, setActiveIndex] = useState(0);
+  const restoreFocusRef = useRef(false);
+  const wasOpenRef = useRef(false);
+
+  // Opening, typing a filter or switching scope starts on the current model,
+  // or at the top when it is not listed.
+  useEffect(() => {
+    if (!open) return;
+    const current = rows.findIndex((row) => row.kind === "option"
+      && row.option.modelId === value?.modelId && row.option.provider === value?.provider);
+    setActiveIndex(current >= 0 ? current : 0);
+    // `rows` is derived; its signature is what changes when the list does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, rowSignature, value?.modelId, value?.provider]);
+
+  useEffect(() => {
+    if (!open) return;
+    document.getElementById(optionId(activeIndex))?.scrollIntoView({ block: "nearest" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, activeIndex]);
+
+  // A keyboard choice (Enter, Escape) hands focus back to the trigger; a click
+  // outside leaves it wherever the reader put it.
+  useEffect(() => {
+    if (wasOpenRef.current && !open && restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      // The composer's textarea when there is one, so the next keystroke is the
+      // message; a Settings field returns to its own trigger.
+      (returnFocusTo?.current ?? triggerRef.current)?.focus();
+    }
+    wasOpenRef.current = open;
+  }, [open, returnFocusTo]);
+
   const currentName = selectedLabel ?? (value
     ? (isListed(options, value) ?? isListed(allOptions, value))?.name ?? value.modelId
     : emptyLabel ?? (options.length > 0 ? t("chat.selectModel") : t("chat.noModels")));
@@ -131,6 +207,7 @@ export function ModelSelector({
         rootRef.current && !rootRef.current.contains(event.target as Node)
         && panelRef.current && !panelRef.current.contains(event.target as Node)
       ) {
+        restoreFocusRef.current = false;
         setOpen(false);
         setFilter("");
       }
@@ -211,6 +288,8 @@ export function ModelSelector({
 
   const choose = (option: ModelSelectorOption) => {
     const active = option.modelId === value?.modelId && option.provider === value?.provider;
+    // A click or Enter both end the picker: hand focus to the composer.
+    restoreFocusRef.current = true;
     setOpen(false);
     setFilter("");
     if (!active || isAutoSelection) onChange(option.provider, option.modelId);
@@ -218,6 +297,7 @@ export function ModelSelector({
   };
 
   const saveDefault = (option: ModelSelectorOption) => {
+    restoreFocusRef.current = true;
     setOpen(false);
     setFilter("");
     onSetDefault?.(option.provider, option.modelId);
@@ -229,21 +309,61 @@ export function ModelSelector({
       className={`model-selector is-${variant}${locked ? " is-disabled" : ""}`}
       style={{ position: "relative", width: variant === "field" || isMobile ? "100%" : undefined, minWidth: 0, flex: variant === "toolbar" && isMobile ? "1 1 auto" : undefined }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || !open) return;
-        event.preventDefault();
-        event.stopPropagation();
-        setFilter("");
-        setOpen(false);
+        if (!open) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          restoreFocusRef.current = true;
+          setFilter("");
+          setOpen(false);
+          return;
+        }
+        // A row's star is its own button: Enter there saves the default.
+        if ((event.target as HTMLElement | null)?.closest?.("[data-row-star]")) return;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          if (rows.length === 0) return;
+          event.preventDefault();
+          const step = event.key === "ArrowDown" ? 1 : -1;
+          setActiveIndex((current) => stepModelIndex(current, rows.length, step));
+          return;
+        }
+        if (event.key === "Home" || event.key === "End") {
+          if (rows.length === 0) return;
+          event.preventDefault();
+          setActiveIndex(event.key === "Home" ? 0 : rows.length - 1);
+          return;
+        }
+        if (event.key === "Enter") {
+          const row = rows[activeIndex];
+          if (!row) return;
+          event.preventDefault();
+          if (row.kind === "clear") {
+            restoreFocusRef.current = true;
+            setOpen(false);
+            setFilter("");
+            onClear?.();
+            return;
+          }
+          choose(row.option);
+        }
       }}
     >
       <button
+        ref={triggerRef}
         type="button"
         aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-busy={busy || undefined}
+        aria-keyshortcuts={locked ? undefined : "Control+L"}
         disabled={locked}
-        title={busy ? t("chat.switchingModel") : locked ? currentName : options.length > 0 || onClear ? t("chat.changeModel") : t("chat.noAvailableModels")}
+        title={busy
+          ? t("chat.switchingModel")
+          : locked
+            ? currentName
+            : options.length > 0 || onClear
+              ? `${t("chat.changeModel")} (Ctrl+L)`
+              : t("chat.noAvailableModels")}
         style={buttonStyle}
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
@@ -315,6 +435,7 @@ export function ModelSelector({
         return (
           <div
             ref={panelRef}
+            id={listboxId}
             role="listbox"
             aria-label={ariaLabel}
             style={{
@@ -360,6 +481,11 @@ export function ModelSelector({
             {showFilter && (
               <div style={{ flexShrink: 0, padding: "6px 8px", borderBottom: "1px solid var(--border)" }}>
                 <input
+                  role="combobox"
+                  aria-expanded={open}
+                  aria-controls={listboxId}
+                  aria-autocomplete="list"
+                  aria-activedescendant={rows[activeIndex] ? optionId(activeIndex) : undefined}
                   value={filter}
                   onChange={(event) => setFilter(event.target.value)}
                   onKeyDown={(event) => {
@@ -393,11 +519,18 @@ export function ModelSelector({
             )}
             <div style={{ minHeight: 0, overflowY: "auto" }}>
               {onClear && !filter.trim() && (
-                <SelectorRow active={!value} gutter={Boolean(onSetDefault)} onSelect={() => {
-                  setOpen(false);
-                  setFilter("");
-                  onClear();
-                }}>
+                <SelectorRow
+                  id={optionId(0)}
+                  highlighted={activeIndex === 0}
+                  active={!value}
+                  gutter={Boolean(onSetDefault)}
+                  onSelect={() => {
+                    restoreFocusRef.current = true;
+                    setOpen(false);
+                    setFilter("");
+                    onClear();
+                  }}
+                >
                   <OptionLabel label={emptyLabel ?? t("i18n.default")} />
                 </SelectorRow>
               )}
@@ -416,9 +549,13 @@ export function ModelSelector({
                     </div>
                   )}
                   {group.options.map((option) => {
+                    const rowIndex = rows.findIndex((row) => row.kind === "option"
+                      && row.option.provider === option.provider && row.option.modelId === option.modelId);
                     return (
                       <SelectorRow
                         key={`${option.provider}:${option.modelId}`}
+                        id={rowIndex >= 0 ? optionId(rowIndex) : undefined}
+                        highlighted={rowIndex === activeIndex}
                         active={option.modelId === value?.modelId && option.provider === value?.provider}
                         onSelect={() => choose(option)}
                         // The default is saved only from the scope: PUT /api/models/default refuses others.
@@ -441,7 +578,7 @@ export function ModelSelector({
       })()}
     </div>
   );
-}
+});
 
 function OptionLabel({ label }: { label: string }) {
   return <span title={label} style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{label}</span>;

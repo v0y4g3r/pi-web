@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handleGlobalEscape, isNewSessionShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
+import { handleGlobalEscape, isModelSelectorShortcut, isNewSessionShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
 
 function keydown(key, { tagName = "BUTTON", defaultPrevented = false } = {}) {
   return {
@@ -90,4 +90,27 @@ test("a KeyboardEvent without a code still matches by key", () => {
   assert.equal(isNewSessionShortcut({ key: "Dead", code: null, ctrlKey: true, altKey: true }), false);
   assert.equal(shortcut({ key: "n", code: "" }), true);
   assert.equal(shortcut({ key: "Dead", code: "" }), false);
+});
+
+function modelShortcut({ key = "l", ctrlKey = true, altKey = false, metaKey = false, shiftKey = false, isComposing = false } = {}) {
+  return isModelSelectorShortcut({ key, ctrlKey, altKey, metaKey, shiftKey, isComposing });
+}
+
+test("Ctrl+L opens the model picker", () => {
+  assert.equal(modelShortcut(), true);
+  // Caps Lock delivers an uppercase letter; the modifier is unchanged.
+  assert.equal(modelShortcut({ key: "L" }), true);
+});
+
+test("Cmd, Alt, Shift and a composing IME keep Ctrl+L for themselves", () => {
+  // Cmd+L focuses the address bar on macOS, which the browser keeps.
+  assert.equal(modelShortcut({ metaKey: true }), false);
+  // AltGr arrives as Ctrl+Alt on Windows; Chrome's Ctrl+Shift+L must not fire.
+  assert.equal(modelShortcut({ altKey: true }), false);
+  assert.equal(modelShortcut({ shiftKey: true }), false);
+  // An IME is composing: the key belongs to the candidate window.
+  assert.equal(modelShortcut({ isComposing: true }), false);
+  // No Ctrl, or another letter, is plain typing.
+  assert.equal(modelShortcut({ ctrlKey: false }), false);
+  assert.equal(modelShortcut({ key: "m" }), false);
 });

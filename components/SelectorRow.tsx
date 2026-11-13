@@ -33,6 +33,8 @@ export function SelectorRow({
   onSelect,
   star,
   gutter = Boolean(star),
+  id,
+  highlighted = false,
   children,
 }: {
   active: boolean;
@@ -40,6 +42,10 @@ export function SelectorRow({
   star?: SelectorRowStar;
   /** Keep room for the star so it never covers the row's text; pass it to every row of a menu that has stars so they line up. */
   gutter?: boolean;
+  /** The row's option id, for a listbox's `aria-activedescendant`. */
+  id?: string;
+  /** The row the menu's keyboard navigation moved to (an accent outline). */
+  highlighted?: boolean;
   children: ReactNode;
 }) {
   const isMobile = useIsMobile();
@@ -58,11 +64,14 @@ export function SelectorRow({
       }}
       style={{
         position: "relative",
-        background: active ? "var(--bg-selected)" : hovered ? "var(--bg-hover)" : "transparent",
+        background: active ? "var(--bg-selected)" : hovered || highlighted ? "var(--bg-hover)" : "transparent",
+        outline: highlighted ? "1px solid var(--accent)" : undefined,
+        outlineOffset: -1,
         transition: "background 0.1s",
       }}
     >
       <button
+        id={id}
         type="button"
         role="option"
         aria-selected={active}
@@ -99,6 +108,7 @@ export function SelectorRow({
       {star && canSave && (
         <button
           type="button"
+          data-row-star=""
           title={star.saveLabel}
           aria-label={star.saveLabel}
           tabIndex={showSave ? 0 : -1}

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, jsx: { runtime: "automatic" } });
-const { ModelSelector, filterModelOptions, groupModelOptions } = await jiti.import("./ModelSelector.tsx");
+const { ModelSelector, filterModelOptions, groupModelOptions, stepModelIndex } = await jiti.import("./ModelSelector.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
 function render(props) {
@@ -58,4 +58,15 @@ test("names a current model outside the scope from the loaded full list", () => 
   });
 
   assert.match(html, /GPT-6 Luna/);
+});
+
+test("the arrow keys wrap at either end of the model list", () => {
+  assert.equal(stepModelIndex(0, 3, 1), 1);
+  assert.equal(stepModelIndex(2, 3, 1), 0);
+  assert.equal(stepModelIndex(0, 3, -1), 2);
+  assert.equal(stepModelIndex(1, 3, -1), 0);
+  // A list of one, or none, stays at its first row.
+  assert.equal(stepModelIndex(0, 1, 1), 0);
+  assert.equal(stepModelIndex(0, 0, 1), 0);
+  assert.equal(stepModelIndex(0, 0, -1), 0);
 });

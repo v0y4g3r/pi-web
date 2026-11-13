@@ -38,6 +38,30 @@ export function handleGlobalEscape(event: KeyboardEvent): boolean {
 }
 
 /**
+ * Whether a keydown is the Ctrl+L "open the model picker" shortcut.
+ *
+ * Ctrl, not Cmd: macOS's Cmd+L focuses the address bar, and its Cmd+M
+ * minimizes the window, both of which the browser keeps for itself. On
+ * Windows and Linux Chrome/Firefox, Ctrl+L is the address bar too, so those
+ * browsers may take the key before the page sees it; the picker's own click
+ * remains the fallback there. Alt and Shift are excluded so Ctrl+Alt+L
+ * (AltGr's second half on Windows) and Chrome's Ctrl+Shift+L stay theirs. The
+ * letter decides, so the shortcut follows the layout.
+ */
+export function isModelSelectorShortcut(event: {
+  key: string;
+  ctrlKey: boolean;
+  altKey?: boolean;
+  metaKey?: boolean;
+  shiftKey?: boolean;
+  isComposing?: boolean;
+}): boolean {
+  if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false;
+  if (event.isComposing) return false;
+  return event.key.toLowerCase() === "l";
+}
+
+/**
  * Whether a keydown is the Ctrl+Alt+N "new session" shortcut.
  *
  * The letter decides (`event.key`), so the shortcut follows the layout. Two
@@ -68,6 +92,8 @@ export function isNewSessionShortcut(event: {
 interface UseGlobalKeyboardShortcutsOptions {
   /** Called when Ctrl+Alt+N is pressed. Receives current cwd. */
   onNewSession?: (cwd: string) => void;
+  /** Called when Ctrl+L is pressed: open the composer's model picker. */
+  onOpenModelSelector?: () => void;
   /** The currently selected project directory (sidebar cwd). */
   activeCwd?: string | null;
 }
@@ -79,6 +105,8 @@ interface UseGlobalKeyboardShortcutsOptions {
  *   Esc          – stop the running agent (via module-level abort handler)
  *   Ctrl+Alt+N   – create a new session in the active project directory
  *                  (see `isNewSessionShortcut()` for macOS and AltGr)
+ *   Ctrl+L       – open the composer's model picker (`ModelSelector`'s
+ *                  imperative `open()`; ignored mid-composition)
  *
  * Note: Esc inside <textarea> or <input> is deliberately NOT handled here.
  * ChatInput manages its own Esc logic (closing slash / @ file menus, stopping
@@ -89,13 +117,20 @@ interface UseGlobalKeyboardShortcutsOptions {
 export function useGlobalKeyboardShortcuts(
   options: UseGlobalKeyboardShortcutsOptions,
 ): void {
-  const { onNewSession, activeCwd } = options;
+  const { onNewSession, onOpenModelSelector, activeCwd } = options;
 
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
       // ---- Esc: stop agent ----
       if (e.key === "Escape") {
         handleGlobalEscape(e);
+        return;
+      }
+
+      // ---- Ctrl+L: open the model picker ----
+      if (onOpenModelSelector && isModelSelectorShortcut(e)) {
+        e.preventDefault();
+        onOpenModelSelector();
         return;
       }
 
@@ -109,5 +144,5 @@ export function useGlobalKeyboardShortcuts(
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [activeCwd, onNewSession]);
+  }, [activeCwd, onNewSession, onOpenModelSelector]);
 }

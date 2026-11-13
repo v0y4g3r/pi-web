@@ -1104,6 +1104,7 @@ export function AppShell() {
   // Global keyboard shortcuts (handles Esc, Ctrl+Alt+N etc.)
   useGlobalKeyboardShortcuts({
     onNewSession: (cwd: string) => handleNewSession(`kb-${Date.now()}`, cwd),
+    onOpenModelSelector: () => chatInputRef.current?.openModelSelector(),
     activeCwd,
   });
 
