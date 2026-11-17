@@ -808,6 +808,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.toolCall": "次工具呼叫",
     "chat.toolCalls": "次工具呼叫",
     "chat.turnDuration": "耗時 {time}",
+    "chat.firstTokenLatency": "首 Token 延遲（TTFT），由 pi 測量：{ms} ms",
     "chat.viewFullOutput": "檢視完整輸出",
     "chat.loadingFullOutput": "載入中…",
     "chat.downloadFullOutput": "下載完整輸出",

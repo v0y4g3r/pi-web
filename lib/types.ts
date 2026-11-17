@@ -80,6 +80,8 @@ export interface AssistantMessage {
   timestamp?: number;
   /** From `timestamp` until the response ended, measured by pi (pi 1.1); absent for older messages. */
   durationMs?: number;
+  /** Time to first observed output, measured by pi; absent when not recorded. */
+  firstTokenMs?: number;
   usage?: AgentUsage;
 }
 

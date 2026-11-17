@@ -93,6 +93,37 @@ test("streaming headers preserve counts and speed without showing empty metrics"
   assert.match(renderMessage(message, { isStreaming: true }), /Estimated token count while streaming/);
 });
 
+test("shows latency without a TTFT prefix after t/s and retains it on completed replies", () => {
+  for (const [firstTokenMs, label] of [[0, "0ms"], [850, "850ms"], [999, "999ms"], [1000, "1.00s"], [1234, "1.23s"], [123456, "123.46s"]]) {
+    const header = renderToStaticMarkup(React.createElement(
+      I18nProvider, null, React.createElement(AssistantMessageHeader, {
+        modelName: "Test Model", estimatedTokens: 100, tps: 42.5, firstTokenMs,
+      }),
+    ));
+    const visibleHeader = textOf(header);
+    assert.ok(visibleHeader.includes(label), header);
+    assert.ok(visibleHeader.indexOf("42.5 t/s") < visibleHeader.indexOf(label));
+    assert.doesNotMatch(visibleHeader, /TTFT/);
+    assert.ok(header.includes(`Time to first token (TTFT), measured by pi: ${firstTokenMs} ms`));
+    const message = { role: "assistant", provider: "test", model: "model", firstTokenMs, content: [{ type: "text", text: "Response" }] };
+    for (const isStreaming of [true, false]) {
+      const visibleMessage = textOf(renderMessage(message, { isStreaming }));
+      assert.ok(visibleMessage.includes(label));
+      assert.doesNotMatch(visibleMessage, /TTFT/);
+    }
+  }
+});
+
+test("does not infer TTFT for old messages or display invalid measurements", () => {
+  for (const firstTokenMs of [undefined, null, "1234", -1, NaN, Infinity]) {
+    const message = {
+      role: "assistant", provider: "test", model: "model", timestamp: 100, durationMs: 10000,
+      firstTokenMs, content: [{ type: "text", text: "Response" }],
+    };
+    assert.doesNotMatch(renderMessage(message), /TTFT|Time to first token/);
+  }
+});
+
 test("matches response model aliases and otherwise includes the provider", () => {
   const names = {
     "gateway:claude-sonnet-5": "Sonnet 5",

@@ -3,6 +3,7 @@ import type { AgentSessionLike } from "./pi-types";
 import type { ToolResultMessage } from "./types";
 import { withoutContentSignatures, withoutMessageSignatures } from "./message-signatures";
 import { isRecord } from "./is-record";
+import { recordedFirstTokenMs } from "./first-token";
 
 export interface AgentEventLike {
   type: string;
@@ -25,10 +26,11 @@ type JsonAssistantMessageEvent = JsonMessageUpdateEvent["assistantMessageEvent"]
 type JsonToolCallStartEvent = Extract<JsonAssistantMessageEvent, { type: "toolcall_start" }>;
 type JsonToolCallDeltaEvent = Extract<JsonAssistantMessageEvent, { type: "toolcall_delta" }>;
 
-export type ClientAssistantMessageEvent =
+export type ClientAssistantMessageEvent = (
   | Exclude<JsonAssistantMessageEvent, { type: "toolcall_start" | "toolcall_delta" }>
   | (JsonToolCallStartEvent & { id?: string; toolName?: string })
-  | (JsonToolCallDeltaEvent & { id?: string; toolName?: string });
+  | (JsonToolCallDeltaEvent & { id?: string; toolName?: string })
+) & { firstTokenMs?: number };
 
 export type ClientMessageUpdateEvent = Omit<JsonMessageUpdateEvent, "assistantMessageEvent"> & {
   assistantMessageEvent: ClientAssistantMessageEvent;
@@ -225,11 +227,16 @@ export function toClientAgentEvent(
     }
 
     const metadata = toolCallMetadata(assistantMessageEvent as Record<string, unknown>);
-    const { partial: _partial, ...deltaEvent } = assistantMessageEvent;
-    void _partial;
+    const { partial, ...deltaEvent } = assistantMessageEvent;
+    // Keep the measurement without restoring the growing response snapshot on every chunk.
+    const firstTokenMs = recordedFirstTokenMs(isRecord(partial) ? partial.firstTokenMs : undefined);
     return {
       type: "message_update",
-      assistantMessageEvent: metadata ? { ...deltaEvent, ...metadata } : deltaEvent,
+      assistantMessageEvent: {
+        ...deltaEvent,
+        ...metadata,
+        ...(firstTokenMs !== undefined ? { firstTokenMs } : {}),
+      },
     } as ClientMessageUpdateEvent;
   }
 

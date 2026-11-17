@@ -15,6 +15,7 @@ import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock, splitThinkingPieces } from "@/lib/message-display";
 import { stripAnsi } from "@/lib/ansi";
 import { formatTurnDuration, recordedMs } from "@/lib/turn-duration";
+import { recordedFirstTokenMs } from "@/lib/first-token";
 import { toolClockMs, type ToolClock, type ToolClocks } from "@/lib/tool-clock";
 import { diffGapLabel, parseUnifiedPatch, unifiedDiffLines, type SplitDiffCell, type SplitDiffFile, type SplitDiffGap, type UnifiedDiffLine } from "@/lib/patch";
 import { editPreviewFile } from "@/lib/edit-preview";
@@ -619,12 +620,14 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   );
 }
 
-export function AssistantMessageHeader({ modelName, estimatedTokens = 0, tps = null }: {
+export function AssistantMessageHeader({ modelName, estimatedTokens = 0, tps = null, firstTokenMs }: {
   modelName?: string;
   estimatedTokens?: number;
   tps?: number | null;
+  firstTokenMs?: number;
 }) {
   const { t } = useI18n();
+  const latencyMs = recordedFirstTokenMs(firstTokenMs);
   const bg = tps !== null ? (tps >= 50 ? "#53b3cb" : tps >= 30 ? "#9bc53d" : tps >= 15 ? "#f9c22e" : "#e01a4f") : undefined;
   return (
     <div style={{ fontSize: 11, lineHeight: 1.5, minHeight: "calc(1.5em + 2px)", color: "var(--text-dim)", marginBottom: 4, display: "flex", alignItems: "center", gap: 6, fontVariantNumeric: "tabular-nums" }}>
@@ -643,6 +646,14 @@ export function AssistantMessageHeader({ modelName, estimatedTokens = 0, tps = n
               {tps.toFixed(1)} t/s
             </span>
           )}
+        </span>
+      )}
+      {latencyMs !== undefined && (
+        <span
+          title={t("chat.firstTokenLatency", { ms: latencyMs })}
+          style={{ flexShrink: 0, whiteSpace: "nowrap", padding: "1px 6px", borderRadius: 4, background: "var(--bg-hover)", color: "var(--text-muted)" }}
+        >
+          {latencyMs < 1000 ? `${Math.round(latencyMs)}ms` : `${(latencyMs / 1000).toFixed(2)}s`}
         </span>
       )}
     </div>
@@ -845,6 +856,7 @@ function AssistantMessageView({
         modelName={message.provider ? getModelDisplayName(message.provider, message.model, modelNames) : undefined}
         estimatedTokens={isStreaming ? Math.round(estimatedTokens) : 0}
         tps={isStreaming ? tps : null}
+        firstTokenMs={message.firstTokenMs}
       />
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>

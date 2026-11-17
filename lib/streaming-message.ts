@@ -1,5 +1,6 @@
 import type { ClientAssistantMessageEvent } from "./agent-event-wire";
 import { normalizeStreamingToolCalls } from "./normalize";
+import { recordedFirstTokenMs } from "./first-token";
 import type {
   AgentMessage,
   AssistantContentBlock,
@@ -142,8 +143,15 @@ export function streamReducer(
         ? { isStreaming: true, streamingMessage: message }
         : state;
     }
-    case "delta":
-      return applyDelta(state, action.event);
+    case "delta": {
+      const next = applyDelta(state, action.event);
+      const firstTokenMs = recordedFirstTokenMs(action.event.firstTokenMs);
+      if (
+        next === state || !next.streamingMessage || firstTokenMs === undefined
+        || next.streamingMessage.firstTokenMs === firstTokenMs
+      ) return next;
+      return { ...next, streamingMessage: { ...next.streamingMessage, firstTokenMs } };
+    }
     case "end":
       return INITIAL_STREAMING_STATE;
     default:

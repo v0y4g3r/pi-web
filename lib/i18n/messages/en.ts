@@ -808,6 +808,7 @@ export const enLocale: LocalePlugin = {
     "chat.toolCall": "tool call",
     "chat.toolCalls": "tool calls",
     "chat.turnDuration": "took {time}",
+    "chat.firstTokenLatency": "Time to first token (TTFT), measured by pi: {ms} ms",
     "chat.viewFullOutput": "view full output",
     "chat.loadingFullOutput": "loading…",
     "chat.downloadFullOutput": "download full output",

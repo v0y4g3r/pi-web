@@ -12,12 +12,17 @@ const { I18nProvider } = await jiti.import("../hooks/useI18n.tsx");
 export async function checkStreamingMetrics(page) {
   const states = [
     {},
+    { firstTokenMs: 0 },
     { estimatedTokens: 1 },
+    { estimatedTokens: 1, firstTokenMs: 850 },
     ...[9, 10, 99, 100, 111, 888, 999, 1000, 9999, 10000, 99999, 100000, 999999].map((estimatedTokens, i) => ({
       estimatedTokens,
       tps: [1.1, 9.9, 10, 99.9, 100, 111.1, 888.8, 999.9][i % 8],
+      firstTokenMs: 1234,
     })),
+    { estimatedTokens: 999999, tps: 999.9, firstTokenMs: 123456 },
     { estimatedTokens: 999999 },
+    { firstTokenMs: 1234 },
     {},
   ];
   const markup = states.map(props => renderToStaticMarkup(React.createElement(
@@ -38,11 +43,13 @@ export async function checkStreamingMetrics(page) {
           const header = fixture.firstElementChild;
           const tokens = header.children[1]?.firstElementChild;
           const rate = header.children[1]?.children[1];
+          const ttft = header.querySelector('[title^="Time to first token"]');
           return {
             height: header.getBoundingClientRect().height,
             contentTop: header.nextElementSibling.getBoundingClientRect().top,
             tokenTop: tokens?.getBoundingClientRect().top,
             rateWidth: rate?.getBoundingClientRect().width,
+            ttftText: ttft?.textContent.trim(),
             overflows: header.scrollWidth > fixture.clientWidth,
           };
         });
@@ -54,6 +61,9 @@ export async function checkStreamingMetrics(page) {
   }, markup);
   for (const { font, samples } of measurements) {
     const distinct = key => [...new Set(samples.map(s => s[key]).filter(v => v !== undefined))];
+    assert.equal(samples[1].ttftText, "0ms");
+    assert.equal(samples.at(-2).ttftText, "1.23s", "completed replies retain latency without a prefix or token count");
+    assert.equal(samples.at(-1).ttftText, undefined);
     assert.deepEqual({
       heights: distinct("height").length,
       contentTops: distinct("contentTop").length,
@@ -64,7 +74,7 @@ export async function checkStreamingMetrics(page) {
     }, { heights: 1, contentTops: 1, tokenTops: 1, rateWidths: 1, overflows: false },
     `${font}: streaming header moves: ${JSON.stringify(samples)}`);
   }
-  console.log("PASS: streaming metrics keep their height and numeric columns across updates");
+  console.log("PASS: streaming metrics and TTFT keep their height and fit without clipping across updates");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
