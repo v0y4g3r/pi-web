@@ -164,19 +164,22 @@ async function inferRemovedWorktreeAsync(cwd: string): Promise<ProjectInfo | nul
 
 function removedWorktreeRepo(cwd: string): string | null {
   const parent = dirname(cwd);
+  if (basename(parent) === ".worktrees") return dirname(parent);
   return parent.endsWith("-worktrees") ? parent.slice(0, -"-worktrees".length) || null : null;
 }
 
 /**
- * addWorktree() places worktrees in `<repoRoot>-worktrees/<dir>`. When such a
+ * addWorktree() places worktrees in `<repoRoot>/.worktrees/<dir>` (legacy layout,
+ * no longer created but still recognized: `<repoRoot>-worktrees/<dir>`). When such a
  * directory no longer exists (worktree removed), group its sessions back
  * under the main repo instead of letting them dangle as a phantom project.
  * The dir name is the sanitized branch name — close enough for display.
  *
- * Inference is by that naming convention and a sibling that is a repository
+ * Inference is by those naming conventions and a sibling that is a repository
  * (`<repoRoot>/.git`, or a bare clone), never by `git worktree list`: `git worktree remove`
  * deletes the directory *and* its admin entry, so nothing survives to ask. It names one
- * folder and nothing else — the parent of the cwd with a `-worktrees` suffix stripped.
+ * folder and nothing else — the parent of the cwd with a `-worktrees` suffix stripped,
+ * or the grandparent through a `.worktrees` entry.
  * `/api/models`, which answers *for* such a cwd, takes the repo as just another cwd and
  * re-checks it against the allowed roots itself. `resolveProject()` asks the same
  * question without blocking (`inferRemovedWorktreeAsync()`).
@@ -395,7 +398,7 @@ export async function addWorktree(cwd: string, branch: string): Promise<{ path: 
   // Missing entries too: a deleted folder's entry still holds the branch.
   const holder = (await listRegisteredWorktrees(repoRoot)).find((worktree) => worktree.branch === trimmed);
   if (holder) throw new WorktreeBranchInUseError(trimmed, holder.path, holder.missing);
-  const baseDir = `${resolve(repoRoot)}-worktrees`;
+  const baseDir = resolve(repoRoot, ".worktrees");
   const worktreePath = join(baseDir, dirName);
   if (existsSync(worktreePath)) {
     throw new Error(`Directory already exists: ${worktreePath}`);

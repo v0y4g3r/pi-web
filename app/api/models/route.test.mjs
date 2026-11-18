@@ -41,8 +41,9 @@ await writeFile(join(agentDir, "models.json"), JSON.stringify({
   },
 }, null, 2));
 
-// A worktree folder is `<repoRoot>-worktrees/<dir>` (what `addWorktree()` makes), and the
-// sibling holding `.git` is the repo its removal is inferred back to.
+// A worktree folder is `<repoRoot>/.worktrees/<dir>` (what `addWorktree()` makes; the
+// legacy `<repoRoot>-worktrees/<dir>` is still recognized), and the folder holding `.git`
+// is the repo its removal is inferred back to.
 async function initRepo(name) {
   const path = join(root, name);
   await execFileAsync("git", ["init", path]);
@@ -78,12 +79,16 @@ async function models(cwd, scope) {
 
 test("a removed worktree is listed from the repo it branched from", async () => {
   // A finished subagent run: its worktree is gone, its session still names it as the cwd.
-  const removed = join(`${repo}-worktrees`, "pi-web-agent-abc");
+  const removed = join(repo, ".worktrees", "pi-web-agent-abc");
+  const legacyRemoved = join(`${repo}-worktrees`, "pi-web-agent-abc");
 
   const fromRemoved = await models(removed);
+  const fromLegacy = await models(legacyRemoved);
   const fromRepo = await models(repo);
 
   assert.equal(fromRemoved.status, 200);
+  assert.equal(fromLegacy.status, 200, "a worktree of the old layout still resolves");
+  assert.deepEqual(fromLegacy.body, fromRepo.body);
   // Not merely some list: the same one the repo answers, which is what a session that ran
   // without worktree isolation gets.
   assert.deepEqual(fromRemoved.body, fromRepo.body);
@@ -93,13 +98,15 @@ test("a removed worktree is listed from the repo it branched from", async () => 
 test("the repo a removed worktree falls back to is authorized as any other cwd", async () => {
   // A repo no session and no `allowFileRoot()` ever named.
   const unknown = await initRepo("unknown");
-  const denied = await models(join(`${unknown}-worktrees`, "pi-web-agent-abc"));
-  assert.equal(denied.status, 403);
-  assert.deepEqual(denied.body, { error: "Access denied" });
+  for (const worktree of [join(unknown, ".worktrees", "pi-web-agent-abc"), join(`${unknown}-worktrees`, "pi-web-agent-abc")]) {
+    const denied = await models(worktree);
+    assert.equal(denied.status, 403, worktree);
+    assert.deepEqual(denied.body, { error: "Access denied" });
+  }
 
   // Granting the worktree folder — what `addWorktree()` does for a live one — is not a
   // grant for the repo: the folder the fallback answers from is the one checked.
-  const granted = join(`${unknown}-worktrees`, "granted-only");
+  const granted = join(unknown, ".worktrees", "granted-only");
   allowFileRoot(granted);
   assert.equal((await models(granted)).status, 403);
 });
@@ -113,10 +120,12 @@ test("a missing folder that is not a removed worktree of a repo is refused as be
   assert.equal(gone.body.reason, "cwd-missing");
   assert.equal(gone.body.cwd, missing);
 
-  // The `-worktrees` name alone is not enough: there has to be a repo to fall back to.
-  const orphan = await models(join(`${root}-worktrees`, "orphan"));
-  assert.equal(orphan.status, 400);
-  assert.equal(orphan.body.error, `Directory does not exist: ${join(`${root}-worktrees`, "orphan")}`);
+  // The layout name alone is not enough: there has to be a repo to fall back to.
+  for (const orphanPath of [join(`${root}-worktrees`, "orphan"), join(root, ".worktrees", "orphan")]) {
+    const orphan = await models(orphanPath);
+    assert.equal(orphan.status, 400, orphanPath);
+    assert.equal(orphan.body.error, `Directory does not exist: ${orphanPath}`);
+  }
 });
 
 test("honors ?scope=all on demand and reports isScoped accurately", async () => {
