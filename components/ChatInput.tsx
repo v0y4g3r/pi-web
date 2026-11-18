@@ -3380,6 +3380,10 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                 ref={modelSelectorRef}
                 options={modelOptions}
                 value={model}
+                // The composer names the model as its provider id and model id
+                // (`zenmux/claude-sonnet-4-6`): the picker's rows keep pi's
+                // display names, and two providers can share one.
+                selectedLabel={model ? `${model.provider}/${model.modelId}` : undefined}
                 onChange={onModelChange}
                 onReselect={onModelChange}
                 busy={modelSwitching}

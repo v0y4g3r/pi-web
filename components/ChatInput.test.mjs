@@ -611,8 +611,33 @@ test("shows and locks the optimistic model while a switch is pending", () => {
   assert.match(html, /title="Switching model"/);
   assert.match(html, /aria-busy="true"/);
   assert.match(html, /disabled=""/);
-  assert.match(html, />DeepSeek V4 Flash</);
+  assert.match(html, />deepseek\/deepseek-v4-flash</);
   assert.match(html, /animation:spin 0\.8s linear infinite/);
+});
+
+test("the composer names the model by provider and model id, not its display name", () => {
+  // Two providers may ship the same display name; the composer's box says which
+  // model is actually selected, as pi's `provider/modelId` references read.
+  const html = renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(ChatInput, {
+        onSend() {},
+        onAbort() {},
+        onModelChange() {},
+        isStreaming: false,
+        model: { provider: "relay-a", modelId: "gpt-5.4" },
+        modelList: [
+          { provider: "openai", id: "gpt-5.4", name: "GPT-5.4" },
+          { provider: "relay-a", id: "gpt-5.4", name: "GPT-5.4" },
+        ],
+      }),
+    ),
+  );
+
+  assert.match(html, />relay-a\/gpt-5\.4</);
+  assert.doesNotMatch(html, />GPT-5\.4</, "the trigger no longer shows the display name alone");
 });
 
 test("the live model selector can reapply its current model without changing draft-field selection behavior", () => {

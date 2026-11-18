@@ -35,7 +35,8 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
 
   try {
     await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
-    await trigger.filter({ hasText: "Model 0" }).waitFor();
+    // The composer shows the ID; the options below keep their display names.
+    await trigger.filter({ hasText: "e2e/model-0" }).waitFor();
     await trigger.click();
     await filter.click();
     await filter.fill("Model 1");
@@ -69,7 +70,7 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
       route.fulfill({ json: all ? body([...models.slice(0, 2), { provider: "other", id: "x-1", name: "Other X" }]) : body(models.slice(0, 2), true) });
     });
     await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
-    await trigger.filter({ hasText: "Model 0" }).waitFor();
+    await trigger.filter({ hasText: "e2e/model-0" }).waitFor();
     await trigger.click();
     const scopeButton = (name) => page.getByRole("listbox").getByRole("button", { name, exact: true });
     const other = page.getByRole("option", { name: "Other X" });
@@ -90,7 +91,7 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
       await filter.press("Tab");
     }
     await other.click();
-    await trigger.filter({ hasText: "Other X" }).waitFor();
+    await trigger.filter({ hasText: "other/x-1" }).waitFor();
     console.log(`PASS: ${page.viewportSize().width}px model picker switches to all models outside enabledModels`);
   } finally {
     await page.evaluate(() => {
