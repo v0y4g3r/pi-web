@@ -586,6 +586,22 @@ export function AppShell() {
     return () => ro.disconnect();
   }, [activeTopPanel, isMobile]);
 
+  // The top dropdowns (Agents, Branches, System, Tools, Session) close on a
+  // press anywhere else on the page, as the model picker does, so a click into
+  // the chat or the sidebar dismisses them. The panel is a child of the top
+  // bar's box, so clicks inside it (and on the bar's own buttons) stay.
+  // Debug is exempt: it follows whatever the page does and closes on its own.
+  useEffect(() => {
+    if (!activeTopPanel || activeTopPanel === "debug") return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const topBar = topBarRef.current;
+      if (topBar && event.composedPath().includes(topBar)) return;
+      setActiveTopPanel(null);
+    };
+    document.addEventListener("pointerdown", handlePointerDown, true);
+    return () => document.removeEventListener("pointerdown", handlePointerDown, true);
+  }, [activeTopPanel]);
+
   // Files unmount when inactive; workspace terminals stay mounted until closed.
   const [fileTabs, setFileTabs] = useState<Tab[]>([]);
   const [activeFileTabId, setActiveFileTabId] = useState<string | null>(null);
