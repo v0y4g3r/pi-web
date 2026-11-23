@@ -930,6 +930,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.noAvailableModels": "没有可用模型",
     "chat.noMatchingModels": "没有匹配的模型",
     "chat.saveDefaultModel": "使用并设为新会话默认模型",
+    "chat.copyModelReference": "复制模型全称（provider/model-id）",
     "chat.defaultModel": "新会话默认模型",
     "chat.saveDefaultThinking": "使用并设为新会话默认推理级别",
     "chat.defaultThinking": "新会话默认推理级别",

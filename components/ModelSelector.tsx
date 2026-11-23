@@ -568,6 +568,7 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
                           defaultLabel: t("chat.defaultModel"),
                           onSave: () => saveDefault(option),
                         } : undefined}
+                        copy={{ label: t("chat.copyModelReference"), value: `${option.provider}/${option.modelId}` }}
                       >
                         <OptionLabel
                           label={option.name}

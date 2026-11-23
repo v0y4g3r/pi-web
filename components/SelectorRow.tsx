@@ -1,12 +1,30 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { copyText } from "@/lib/clipboard";
 import { useIsMobile } from "@/hooks/useIsMobile";
 
 function StarIcon({ filled, size }: { filled: boolean; size: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
       <polygon points="12 2.5 14.9 8.6 21.5 9.4 16.6 13.9 17.9 20.5 12 17.2 6.1 20.5 7.4 13.9 2.5 9.4 9.1 8.6" />
+    </svg>
+  );
+}
+
+function CopyIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <rect x="9" y="9" width="12" height="12" rx="2" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  );
+}
+
+function CheckIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+      <polyline points="4 12.5 9.5 18 20 6.5" />
     </svg>
   );
 }
@@ -21,18 +39,30 @@ export interface SelectorRowStar {
   onSave: () => void;
 }
 
+export interface SelectorRowCopy {
+  /** Title and accessible name of the copy button. */
+  label: string;
+  /** The value copied to the clipboard. */
+  value: string;
+}
+
 /**
  * A selector menu row styled like a session-list row: the whole row selects
  * and highlights on hover. With `star`, the right gutter holds the default
  * marker: a small static star on the default row, and on every other row a
  * "save as default" button that floats in on hover or keyboard focus. Touch
- * screens have no hover, so there the button stays visible.
+ * screens have no hover, so there the button stays visible. With `copy`, a
+ * copy button floats in beside the star (or takes its place on the default
+ * row): both keep the row's text clear of the gutter. A copy turns into a
+ * check for a moment, then back; a refused copy is silent, and the rejection
+ * is handled so it never surfaces as an unhandled one (lib/clipboard.ts).
  */
 export function SelectorRow({
   active,
   onSelect,
   star,
-  gutter = Boolean(star),
+  copy,
+  gutter = Boolean(star || copy),
   id,
   highlighted = false,
   children,
@@ -40,6 +70,7 @@ export function SelectorRow({
   active: boolean;
   onSelect: () => void;
   star?: SelectorRowStar;
+  copy?: SelectorRowCopy;
   /** Keep room for the star so it never covers the row's text; pass it to every row of a menu that has stars so they line up. */
   gutter?: boolean;
   /** The row's option id, for a listbox's `aria-activedescendant`. */
@@ -51,8 +82,18 @@ export function SelectorRow({
   const isMobile = useIsMobile();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const [copied, setCopied] = useState(false);
   const canSave = Boolean(star && !star.isDefault);
   const showSave = canSave && (hovered || focused || isMobile);
+  const showCopy = Boolean(copy) && (hovered || focused || isMobile);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handleCopy = copy ? () => {
+    void copyText(copy.value).then(() => {
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      setCopied(true);
+      copyTimer.current = setTimeout(() => setCopied(false), 1400);
+    }, () => {});
+  } : undefined;
 
   return (
     <div
@@ -78,7 +119,7 @@ export function SelectorRow({
         onClick={onSelect}
         style={{
           display: "flex", alignItems: "center", gap: 8,
-          width: "100%", minWidth: 0, padding: gutter ? "7px 36px 7px 12px" : "7px 12px",
+          width: "100%", minWidth: 0, padding: gutter ? "7px 64px 7px 12px" : "7px 12px",
           border: "none", background: "none",
           color: active ? "var(--text)" : "var(--text-muted)",
           cursor: "pointer", fontSize: 12, fontWeight: active ? 600 : 400,
@@ -96,7 +137,7 @@ export function SelectorRow({
           aria-label={star.defaultLabel}
           title={star.defaultLabel}
           style={{
-            position: "absolute", top: "50%", right: 6, transform: "translateY(-50%)",
+            position: "absolute", top: "50%", right: copy ? 34 : 6, transform: "translateY(-50%)",
             display: "flex", alignItems: "center", justifyContent: "center",
             width: 24, height: 24,
             color: "var(--text-dim)",
@@ -117,7 +158,7 @@ export function SelectorRow({
             star.onSave();
           }}
           style={{
-            position: "absolute", top: "50%", right: 6, transform: "translateY(-50%)",
+            position: "absolute", top: "50%", right: copy ? 34 : 6, transform: "translateY(-50%)",
             display: "flex", alignItems: "center", justifyContent: "center",
             width: 24, height: 24, padding: 0,
             background: "var(--bg-hover)", border: "1px solid var(--border)",
@@ -139,6 +180,42 @@ export function SelectorRow({
           }}
         >
           <StarIcon filled={false} size={12} />
+        </button>
+      )}
+      {copy && (
+        <button
+          type="button"
+          data-row-copy=""
+          title={copied ? undefined : copy.label}
+          aria-label={copy.label}
+          tabIndex={showCopy ? 0 : -1}
+          onClick={(event) => {
+            event.stopPropagation();
+            handleCopy?.();
+          }}
+          style={{
+            position: "absolute", top: "50%", right: 6, transform: "translateY(-50%)",
+            display: "flex", alignItems: "center", justifyContent: "center",
+            width: 24, height: 24, padding: 0,
+            background: "var(--bg-hover)", border: "1px solid var(--border)",
+            borderRadius: 6, color: copied ? "var(--accent)" : "var(--text-muted)",
+            cursor: "pointer",
+            opacity: showCopy ? 1 : 0,
+            pointerEvents: showCopy ? "auto" : "none",
+            transition: "opacity 0.1s, background 0.12s, color 0.12s, border-color 0.12s",
+          }}
+          onMouseEnter={(event) => {
+            event.currentTarget.style.background = "var(--bg-selected)";
+            event.currentTarget.style.color = "var(--accent)";
+            event.currentTarget.style.borderColor = "rgba(37,99,235,0.35)";
+          }}
+          onMouseLeave={(event) => {
+            event.currentTarget.style.background = "var(--bg-hover)";
+            event.currentTarget.style.color = copied ? "var(--accent)" : "var(--text-muted)";
+            event.currentTarget.style.borderColor = "var(--border)";
+          }}
+        >
+          {copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />}
         </button>
       )}
     </div>

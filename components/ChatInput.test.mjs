@@ -1171,7 +1171,7 @@ test("selector rows keep the default star and the floating save button in one gu
   // Hidden until hover or focus, but kept out of the row's text by the gutter.
   assert.match(savable, /opacity:0/);
   assert.match(savable, /tabindex="-1"/);
-  assert.match(savable, /padding:7px 36px 7px 12px/);
+  assert.match(savable, /padding:7px 64px 7px 12px/);
   assert.doesNotMatch(savable, /aria-label="Default"/);
 
   // The default row shows a static marker in the same spot and no button.
@@ -1183,12 +1183,38 @@ test("selector rows keep the default star and the floating save button in one gu
   const plain = row({});
   assert.doesNotMatch(plain, /Save as default|aria-label="Default"/);
   assert.match(plain, /padding:7px 12px/);
-  // Rows without a star still line up with starred ones in the same menu.
-  assert.match(row({ gutter: true }), /padding:7px 36px 7px 12px/);
+  // Rows without a star still line up with starred ones in the same menu
+  // (the gutter fits star and copy, the picker's widest row furniture).
+  assert.match(row({ gutter: true }), /padding:7px 64px 7px 12px/);
 
   const active = row({ active: true });
   assert.match(active, /aria-selected="true"/);
   assert.doesNotMatch(active, /border-left/);
+});
+
+test("selector rows copy a value beside the star and flash a check after a copy", async () => {
+  const { SelectorRow } = await jiti.import("./SelectorRow.tsx");
+  const row = (props) => renderToStaticMarkup(React.createElement(SelectorRow, {
+    active: false,
+    onSelect: () => {},
+    copy: { label: "Copy model as provider/model-id", value: "zenmux/claude-sonnet-4-6" },
+    ...props,
+  }, "Alpha"));
+
+  const html = row({});
+  assert.match(html, /aria-label="Copy model as provider\/model-id"/);
+  assert.match(html, /data-row-copy=""/);
+  assert.match(html, /opacity:0/);
+  assert.match(html, /padding:7px 64px 7px 12px/);
+
+  // The default star sits beside the copy button, in the same gutter.
+  const withStar = row({ star: { isDefault: true, saveLabel: "Save", defaultLabel: "Default", onSave: () => {} } });
+  assert.match(withStar, /role="img" aria-label="Default"/);
+  assert.match(withStar, /right:34px/);
+  assert.match(withStar, /data-row-copy=""/);
+
+  // A row whose only action is the copy keeps the starless padding.
+  assert.match(row({}), /data-row-copy=""/);
 });
 
 test("grows the composer to its text and hides the scrollbar until the text is taller than the box", () => {

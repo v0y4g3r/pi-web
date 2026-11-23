@@ -930,6 +930,7 @@ export const enLocale: LocalePlugin = {
     "chat.noAvailableModels": "No available models",
     "chat.noMatchingModels": "No matching models",
     "chat.saveDefaultModel": "Use and save as default for new chats",
+    "chat.copyModelReference": "Copy model as provider/model-id",
     "chat.defaultModel": "Default model for new chats",
     "chat.saveDefaultThinking": "Use and save as default reasoning level",
     "chat.defaultThinking": "Default reasoning level for new chats",
