@@ -46,7 +46,7 @@ import type { DebugClientSession } from "@/lib/debug-types";
 import { getInitialNavigation, linkedSessionId, withTabOpen } from "@/lib/initial-navigation";
 import { clearTabOpenSession, getTabOpen, setTabOpenNewSession, setTabOpenSession } from "@/lib/tab-session";
 import { mergeCatalogRow } from "./session-catalog-helpers";
-import { clearDraft, getDraft, parkedNewSessionDraftKey, rekeyDraft } from "@/lib/draft-store";
+import { clearDraft, getDraft, parkedNewSessionDraftKey, rekeyDraft, setDraft } from "@/lib/draft-store";
 import {
   contextForCwd,
   type NewSessionContext,
@@ -1503,8 +1503,14 @@ export function AppShell() {
   // its composer when the command carried a prompt, and refresh the list so
   // the family's badge folds the new member in. A fork that landed after the
   // main chat moved on leaves its tab with its own session.
-  const handleSideSession = useCallback((session: SessionInfo, prompt: string | null) => {
+  const handleSideSession = useCallback((session: SessionInfo, prompt: string | null, draft?: string) => {
     if (prompt) setSideChatPrompts((prev) => ({ ...prev, [session.id]: prompt }));
+    else if (draft) {
+      // Quote in side chat: the tab opens with the quote already typed, not
+      // sent, so the model can be picked first (a tab's draft is the
+      // session's own composer draft, seeded before its first mount).
+      setDraft(session.id, { value: draft, images: [] });
+    }
     setSessionCatalog((prev) => [session, ...prev.filter((item) => item.id !== session.id)]);
     openSideChatTab(session, translate("agentSwitcher.sideChat"));
     setRefreshKey((key) => key + 1);

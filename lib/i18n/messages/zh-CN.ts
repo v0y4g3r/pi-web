@@ -916,6 +916,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.selectionActions": "选中文字的操作",
     "chat.quoteSelection": "引用",
     "chat.askInSideChat": "在侧聊询问",
+    "chat.quoteInSideChat": "引用到侧聊",
     "chat.newQuoteChat": "关于选中文字的侧聊",
     "chat.attachFiles": "附加文件",
     "chat.previewImage": "预览图片",

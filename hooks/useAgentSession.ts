@@ -245,7 +245,7 @@ export interface UseAgentSessionOptions {
   onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
   /** `/side`: a side chat was forked from this session; open its tab. The
    *  prompt argument, if any, seeds the new chat's composer. */
-  onSideSession?: (session: SessionInfo, prompt: string | null) => void;
+  onSideSession?: (session: SessionInfo, prompt: string | null, draft?: string) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
   onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => void;
@@ -2943,7 +2943,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
    * popover. `prompt` is its first message, `name` what to call it instead of that
    * message's first line. Answers the refusal to show, or null.
    */
-  const startSideChat = useCallback(async (prompt: string | null, name?: string): Promise<string | null> => {
+  const startSideChat = useCallback(async (prompt: string | null, name?: string, draft?: string): Promise<string | null> => {
     // The route refuses these too; a tab has nowhere to open another tab from.
     const relationKind = opts.session?.relation?.kind;
     if (relationKind === "side" || relationKind === "subagent") return translate(SIDE_REFUSAL_MESSAGES[relationKind]);
@@ -2953,7 +2953,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if (!sourceId) return translate("sideChat.error.noSession");
     const result = await createSideChat(sourceId, translate, name);
     if ("error" in result) return result.error;
-    onSideSession?.(result.session, prompt);
+    // No prompt but a draft (Quote in side chat): the tab opens with it typed,
+    // never sent, so the model can be picked before the first send.
+    onSideSession?.(result.session, prompt, prompt ? undefined : draft);
     return null;
   }, [onSideSession, opts.session?.relation?.kind, translate]);
 
