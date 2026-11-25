@@ -13,6 +13,7 @@ import { checkFilePanel, checkLargeHtmlStorage, filePanelFixture, largeStorageFi
 import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkComposerFocus } from "./composer-focus.mjs";
+import { checkAgentSwitcherKeyboard } from "./agent-switcher.mjs";
 import { checkTouchQuoteSelection } from "./quote-selection.mjs";
 import { checkGitCompare, createGitCompareFixtures } from "./git-compare.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
@@ -46,21 +47,23 @@ mkdirSync(sessionDir, { recursive: true });
 const timestamp = "2026-08-23T00:00:00.000Z";
 const LONG = "e2e-long-session";
 const BRANCH = "e2e-branch-session";
+const KEYBOARD_AGENT = "e2e-keyboard-agent";
+const KEYBOARD_AGENT_TITLE = "Keyboard sample";
 const RICH = "e2e-rich-session";
 const COMPACTED = "e2e-compacted-session";
 const APPEND = "e2e-external-append-session";
 const CODE_BACKGROUND = "e2e-code-background";
 const text = (i) => `E2E message ${String(i).padStart(4, "0")}`;
 const ids = (start, end) => Array.from({ length: end - start }, (_, i) => `e${start + i}`);
+const sessionPath = (id) => join(sessionDir, `2026-08-23T00-00-00-000Z_${id}.jsonl`);
 
 function message(id, parentId, role, content) {
   return { type: "message", id, parentId, timestamp, message: { role, content } };
 }
 
-function writeSession(id, entries) {
-  const header = { type: "session", version: 3, id, timestamp, cwd: project };
-  writeFileSync(join(sessionDir, `2026-08-23T00-00-00-000Z_${id}.jsonl`),
-    [header, ...entries].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+function writeSession(id, entries, parentSession) {
+  const header = { type: "session", version: 3, id, timestamp, cwd: project, parentSession };
+  writeFileSync(sessionPath(id), [header, ...entries].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 }
 
 let server;
@@ -91,6 +94,15 @@ try {
     message("old", "root", "assistant", "Inactive branch answer"),
     message("new", "root", "assistant", "Active branch answer"),
   ]);
+  const parentSessionPath = sessionPath(BRANCH);
+  writeSession(KEYBOARD_AGENT, [
+    { type: "custom", customType: "pi-web:subagent", id: "meta", parentId: null, timestamp, data: {
+      version: 1, parentSessionId: BRANCH, parentSessionPath, profile: "Explore", description: KEYBOARD_AGENT_TITLE,
+      resourceSnapshot: { version: 1, appendSystemPrompt: [], tools: [], loadSkills: false, loadExtensions: false },
+    } },
+    message("task", "meta", "user", "Sample agent task"),
+    message("answer", "task", "assistant", "Sample agent answer"),
+  ], parentSessionPath);
   const toolResult = message("result", "call", "toolResult", [{ type: "text", text: "E2E tool output" }]);
   Object.assign(toolResult.message, { toolCallId: "t1", toolName: "bash", isError: false });
   const richEntries = [
@@ -208,7 +220,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, RICH, COMPACTED, APPEND, CODE_BACKGROUND, projectNavigation.id, missingCwdFork.id].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, KEYBOARD_AGENT, RICH, COMPACTED, APPEND, CODE_BACKGROUND, projectNavigation.id, missingCwdFork.id].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -244,7 +256,7 @@ try {
   // keep that snapshot (two processes writing one JSONL is unsupported). A
   // mount/refresh GET (?force=1) must see the external append and stay stable.
   {
-    const file = join(sessionDir, `2026-08-23T00-00-00-000Z_${APPEND}.jsonl`);
+    const file = sessionPath(APPEND);
     await post(`/api/agent/${APPEND}`, { type: "get_state" });
     const beforeAppend = await api(`/api/sessions/${APPEND}`);
     assert.deepEqual(beforeAppend.context.entryIds, ["root", "reply"], "the wrapper must serve its own snapshot first");
@@ -277,6 +289,7 @@ try {
   page = await context.newPage();
   await checkGitCompare(page, { base, fixture: gitCompare });
   await checkFocusedModelShortcut(page, { base, sessionId: BRANCH });
+  await checkAgentSwitcherKeyboard(page, { base, sessionId: BRANCH, childTitle: KEYBOARD_AGENT_TITLE });
   await context.tracing.stop();
   await context.close();
   context = undefined;

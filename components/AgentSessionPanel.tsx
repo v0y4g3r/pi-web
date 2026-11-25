@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { busySubagentSubtrees, countRunningSubagents, sideChatTitle } from "@/lib/session-family";
 import { MAX_SESSION_STATS_IDS, type SessionUsageSummary } from "@/lib/session-stats";
@@ -10,16 +10,23 @@ import { DeleteConfirm } from "./SessionTree";
 import { TrashIcon } from "./SidebarIcons";
 import { errorMessage } from "@/lib/errors";
 
+export type AgentTabLayout = "split" | "full";
+
+export interface AgentSessionPanelControl {
+  focusRow: () => void;
+}
+
 interface Props {
+  controlRef: Ref<AgentSessionPanelControl>;
   rootSession: SessionInfo;
   subagents: SessionInfo[];
   selectedSessionId: string;
   runningSessionIds: ReadonlySet<string>;
   onSelectSession: (session: SessionInfo) => void;
-  /** Subagents with a viewer tab in the open right panel. */
+  onDismiss: () => void;
   openSubagentTabIds: ReadonlySet<string>;
-  /** Opens a subagent's read-only viewer tab in the right panel (the `Agent` card's button), or closes it when open. */
-  onToggleSubagentTab: (sessionId: string, label: string, side?: boolean) => void;
+  onToggleSubagentTab: (session: SessionInfo) => void;
+  onOpenMemberTab: (session: SessionInfo, layout: AgentTabLayout) => void;
   /** Forks the main agent into a side chat and opens its tab; answers the refusal to show, or null. */
   onNewSideChat: () => Promise<string | null>;
   /** Deletes a family member and its descendants; answers the failure to show, or null. */
@@ -225,6 +232,7 @@ function AgentRow({
   onSelect,
   tabShown,
   onToggleTab,
+  onOpenTab,
   onNewSideChat,
   newSideChatPending,
   onDelete,
@@ -242,6 +250,7 @@ function AgentRow({
   onSelect: () => void;
   tabShown?: boolean;
   onToggleTab?: () => void;
+  onOpenTab?: (layout: AgentTabLayout) => void;
   onNewSideChat?: () => void;
   newSideChatPending?: boolean;
   onDelete?: () => void;
@@ -270,6 +279,13 @@ function AgentRow({
   // The row's height when Delete was clicked: a usage line makes it taller
   // than 56px, and the confirmation in its place keeps the list still.
   const [confirmHeight, setConfirmHeight] = useState<number>();
+  const openOnEnter = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    event.preventDefault();
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
+    if (onOpenTab) onOpenTab(event.altKey ? "full" : "split");
+    else onSelect();
+  };
 
   if (confirming && onDeleteConfirm && onDeleteCancel) {
     return (
@@ -319,8 +335,10 @@ function AgentRow({
         type="button"
         role="option"
         aria-selected={selected}
+        aria-keyshortcuts={onOpenTab ? "Enter Alt+Enter" : undefined}
         onClick={onSelect}
-        className={selected ? "bg-transparent" : "bg-transparent hover:bg-bg-hover"}
+        onKeyDown={openOnEnter}
+        className={`bg-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent${selected ? "" : " hover:bg-bg-hover"}`}
         style={{
           flex: 1,
           minWidth: 0,
@@ -434,8 +452,36 @@ function RowSideButton({ title, pressed, danger, disabled, onClick, children }: 
   );
 }
 
-export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentTabIds, onToggleSubagentTab, onNewSideChat, onDeleteMember }: Props) {
+const AGENT_OPTION = 'button[role="option"]';
+
+function focusAgentRowOnArrow(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>(AGENT_OPTION)];
+  const focusedIndex = rows.findIndex((row) => row === event.target);
+  // The search can hand focus to the list; the row's auxiliary buttons keep their own keys.
+  const fromSearch = event.target instanceof HTMLInputElement && event.target.type === "search";
+  if (focusedIndex < 0 && !fromSearch) return;
+  const down = event.key === "ArrowDown";
+  const next = focusedIndex < 0 ? (down ? 0 : rows.length - 1)
+    : down ? Math.min(focusedIndex + 1, rows.length - 1) : Math.max(focusedIndex - 1, 0);
+  event.preventDefault();
+  rows[next]?.focus();
+}
+
+export function AgentSessionPanel({ controlRef, rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, onDismiss, openSubagentTabIds, onToggleSubagentTab, onOpenMemberTab, onNewSideChat, onDeleteMember }: Props) {
   const { t } = useI18n();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const focusRow = useCallback(() => {
+    const panel = panelRef.current;
+    const focused = document.activeElement;
+    if (!panel || (focused?.matches(AGENT_OPTION) && panel.contains(focused))) return;
+    const row = panel.querySelector<HTMLButtonElement>(`${AGENT_OPTION}[aria-selected="true"]`)
+      ?? panel.querySelector<HTMLButtonElement>(AGENT_OPTION);
+    row?.focus();
+  }, []);
+  useImperativeHandle(controlRef, () => ({ focusRow }), [focusRow]);
+  useLayoutEffect(focusRow, [focusRow]);
   const [query, setQuery] = useState("");
   const [newSideChatPending, setNewSideChatPending] = useState(false);
   const [newSideChatError, setNewSideChatError] = useState<string | null>(null);
@@ -508,8 +554,19 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
 
   return (
     <div
+      ref={panelRef}
       role="listbox"
       aria-label={t("agentSwitcher.title")}
+      onKeyDown={(event) => {
+        if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          onDismiss();
+          return;
+        }
+        focusAgentRowOnArrow(event);
+      }}
       style={{
         background: "var(--bg-panel)",
         // No left border: the panel starts at the chat column's left edge, where the sidebar's
@@ -587,14 +644,8 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
               usage={usage[session.id]}
               onSelect={() => onSelectSession(session)}
               tabShown={openSubagentTabIds.has(session.id)}
-              onToggleTab={() => {
-                const relation = session.relation?.kind === "subagent" ? session.relation : null;
-                if (session.relation?.kind === "side") {
-                  onToggleSubagentTab(session.id, t("sideChat.title"), true);
-                  return;
-                }
-                onToggleSubagentTab(session.id, session.name || relation?.description || relation?.profile || sessionTitle(session));
-              }}
+              onToggleTab={() => onToggleSubagentTab(session)}
+              onOpenTab={session.id === selectedSessionId ? undefined : (layout) => onOpenMemberTab(session, layout)}
               onDelete={session.transient ? undefined : () => setConfirmDeleteId(session.id)}
               deleteDisabledReason={session.relation?.kind === "subagent" && busySubtrees.has(session.id) ? t("agentSwitcher.deleteSubagentBusy") : undefined}
               confirming={confirmDeleteId === session.id}

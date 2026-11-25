@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handleGlobalEscape, isModelSelectorShortcut, isNewSessionShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
+import { handleGlobalEscape, isAgentSwitcherShortcut, isModelSelectorShortcut, isNewSessionShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
 
 function keydown(key, { tagName = "BUTTON", defaultPrevented = false } = {}) {
   return {
@@ -113,4 +113,16 @@ test("Cmd, Alt, Shift and a composing IME keep Ctrl+L for themselves", () => {
   // No Ctrl, or another letter, is plain typing.
   assert.equal(modelShortcut({ ctrlKey: false }), false);
   assert.equal(modelShortcut({ key: "m" }), false);
+});
+
+test("the Agents shortcut accepts only Ctrl+A outside IME composition", () => {
+  const event = { key: "a", ctrlKey: true };
+  assert.equal(isAgentSwitcherShortcut(event), true);
+  assert.equal(isAgentSwitcherShortcut({ ...event, key: "A" }), true);
+  for (const overrides of [
+    { ctrlKey: false, metaKey: true }, { altKey: true }, { shiftKey: true },
+    { isComposing: true }, { keyCode: 229 }, { key: "l" },
+  ]) {
+    assert.equal(isAgentSwitcherShortcut({ ...event, ...overrides }), false, JSON.stringify(overrides));
+  }
 });

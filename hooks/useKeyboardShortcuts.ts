@@ -37,6 +37,14 @@ export function handleGlobalEscape(event: KeyboardEvent): boolean {
   return true;
 }
 
+type ControlLetterEvent = Pick<KeyboardEvent, "key" | "ctrlKey"> &
+  Partial<Pick<KeyboardEvent, "altKey" | "metaKey" | "shiftKey" | "isComposing">>;
+
+function isControlLetter(event: ControlLetterEvent, letter: string): boolean {
+  return event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
+    && !event.isComposing && event.key.toLowerCase() === letter;
+}
+
 /**
  * Whether a keydown is the Ctrl+L "open the model picker" shortcut.
  *
@@ -48,17 +56,13 @@ export function handleGlobalEscape(event: KeyboardEvent): boolean {
  * (AltGr's second half on Windows) and Chrome's Ctrl+Shift+L stay theirs. The
  * letter decides, so the shortcut follows the layout.
  */
-export function isModelSelectorShortcut(event: {
-  key: string;
-  ctrlKey: boolean;
-  altKey?: boolean;
-  metaKey?: boolean;
-  shiftKey?: boolean;
-  isComposing?: boolean;
-}): boolean {
-  if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return false;
-  if (event.isComposing) return false;
-  return event.key.toLowerCase() === "l";
+export function isModelSelectorShortcut(event: ControlLetterEvent): boolean {
+  return isControlLetter(event, "l");
+}
+
+export function isAgentSwitcherShortcut(event: ControlLetterEvent & { keyCode?: number }): boolean {
+  // Safari can report the IME's committing key with isComposing already false.
+  return event.keyCode !== 229 && isControlLetter(event, "a");
 }
 
 /**
@@ -94,6 +98,8 @@ interface UseGlobalKeyboardShortcutsOptions {
   onNewSession?: (cwd: string) => void;
   /** Called when Ctrl+L is pressed: open the focused chat's model picker. */
   onOpenModelSelector?: () => void;
+  /** Called on Ctrl+A; only consume the key when the switcher can open. */
+  onOpenAgentSwitcher?: (event: KeyboardEvent) => void;
   /** The currently selected project directory (sidebar cwd). */
   activeCwd?: string | null;
 }
@@ -107,6 +113,7 @@ interface UseGlobalKeyboardShortcutsOptions {
  *                  (see `isNewSessionShortcut()` for macOS and AltGr)
  *   Ctrl+L       – open the composer's model picker (`ModelSelector`'s
  *                  imperative `open()`; ignored mid-composition)
+ *   Ctrl+A       – open the Agents switcher for the current session
  *
  * Note: Esc inside <textarea> or <input> is deliberately NOT handled here.
  * ChatInput manages its own Esc logic (closing slash / @ file menus, stopping
@@ -117,7 +124,7 @@ interface UseGlobalKeyboardShortcutsOptions {
 export function useGlobalKeyboardShortcuts(
   options: UseGlobalKeyboardShortcutsOptions,
 ): void {
-  const { onNewSession, onOpenModelSelector, activeCwd } = options;
+  const { onNewSession, onOpenModelSelector, onOpenAgentSwitcher, activeCwd } = options;
 
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
@@ -134,6 +141,11 @@ export function useGlobalKeyboardShortcuts(
         return;
       }
 
+      if (onOpenAgentSwitcher && !e.defaultPrevented && isAgentSwitcherShortcut(e)) {
+        onOpenAgentSwitcher(e);
+        return;
+      }
+
       // ---- Ctrl+Alt+N: new session ----
       if (isNewSessionShortcut(e)) {
         if (!activeCwd || !onNewSession) return;
@@ -144,5 +156,5 @@ export function useGlobalKeyboardShortcuts(
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [activeCwd, onNewSession, onOpenModelSelector]);
+  }, [activeCwd, onNewSession, onOpenModelSelector, onOpenAgentSwitcher]);
 }

@@ -18,7 +18,7 @@ import { BranchNavigator } from "./BranchNavigator";
 import { SystemPromptPanel } from "./SystemPromptPanel";
 import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
 import { AgentMiniStrip } from "./AgentMiniStrip";
-import { AgentSessionPanel } from "./AgentSessionPanel";
+import { AgentSessionPanel, sessionTitle, type AgentSessionPanelControl, type AgentTabLayout } from "./AgentSessionPanel";
 import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
 import { SessionChatPanel } from "./SessionChatPanel";
 import { TerminalPanel } from "./TerminalPanel";
@@ -112,6 +112,13 @@ const TOOL_END_REFRESH_MS = 1000;
 function lastAgentTabId(tabs: readonly { sessionId: string }[]): string | null {
   const last = tabs.at(-1);
   return last ? `agent:${last.sessionId}` : null;
+}
+
+function keepsCtrlA(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest('[role="dialog"], .xterm')) return true;
+  if (target.matches("textarea.chat-input-textarea")) return false;
+  return target.isContentEditable || target.matches("input, textarea, select");
 }
 
 export function AppShell() {
@@ -219,6 +226,7 @@ export function AppShell() {
   // The Agents button on screen (one of its places at a time): focus goes back to it when the
   // switcher closes on a pick or the strip leaves under the keyboard.
   const agentsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const agentSwitcherRef = useRef<AgentSessionPanelControl>(null);
   const handleToggleAgentStripLock = useCallback(() => {
     const next = !agentStripLocked;
     setAgentStripLocked(next);
@@ -464,6 +472,11 @@ export function AppShell() {
     setActiveTopPanel((cur) => cur === panel ? null : panel);
     if (isMobile && isNarrowMobile && keepMobileToolbarOpen) setMobileToolbarMoreOpen(true);
   }, [isMobile, isNarrowMobile]);
+
+  const dismissAgentSwitcher = () => {
+    setActiveTopPanel(null);
+    requestAnimationFrame(() => focusIfLost(document, agentsButtonRef.current));
+  };
 
   // The Debug button on screen (one of its three places at a time); Escape gives focus back to it.
   const debugButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -1127,6 +1140,19 @@ export function AppShell() {
         && rightPanelResizer.panelRef.current?.contains(document.activeElement);
       (focusedPanelChat ? panelChatInputRef : chatInputRef).current?.openModelSelector();
     },
+    onOpenAgentSwitcher: (event) => {
+      if (!activeSessionFamily || keepsCtrlA(event.target) || document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      // The expanded panel covers the Agents toolbar. Keep its tabs while revealing it.
+      setRightPanelExpanded(false);
+      if (isMobile) {
+        setSidebarOpen(false);
+        setMobileToolbarMoreOpen(false);
+        setRightPanelOpen(false);
+      }
+      setActiveTopPanel("agents");
+      agentSwitcherRef.current?.focusRow();
+    },
     activeCwd,
   });
 
@@ -1466,13 +1492,30 @@ export function AppShell() {
     () => new Set(rightPanelOpen ? agentTabs.map((tab) => tab.sessionId) : []),
     [agentTabs, rightPanelOpen],
   );
-  const handleToggleSubagentTab = (sessionId: string, label: string, side?: boolean) => {
-    if (openSubagentTabIds.has(sessionId)) {
-      handleCloseFileTab(`agent:${sessionId}`);
+  const showAgentMemberTab = (session: SessionInfo) => {
+    const relation = session.relation;
+    const side = relation?.kind === "side";
+    const subagent = relation?.kind === "subagent" ? relation : null;
+    const label = side ? translate("sideChat.title")
+      : session.name || subagent?.description || subagent?.profile || sessionTitle(session);
+    handleOpenSubagentTab(session.id, label, side);
+  };
+  const handleToggleSubagentTab = (session: SessionInfo) => {
+    if (openSubagentTabIds.has(session.id)) {
+      handleCloseFileTab(`agent:${session.id}`);
       return;
     }
     if (isMobile) setActiveTopPanel(null);
-    handleOpenSubagentTab(sessionId, label, side);
+    showAgentMemberTab(session);
+  };
+
+  const handleOpenMemberTabFromKeyboard = (session: SessionInfo, layout: AgentTabLayout) => {
+    setActiveTopPanel(null);
+    setRightPanelExpanded(layout === "full" && !isMobile);
+    showAgentMemberTab(session);
+    requestAnimationFrame(() => focusIfLost(document,
+      rightPanelResizer.panelRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null,
+    ));
   };
 
   // A side chat's tab belongs to its parent's panel: opened here while the main
@@ -1947,8 +1990,9 @@ export function AppShell() {
       // On a narrow phone it sits outside the More menu, so it leaves that menu as it is.
       onClick={() => toggleTopPanel("agents", mobile && !isNarrowMobile)}
       disabled={!activeSessionFamily}
-      title={agentsButtonLabel}
+      title={activeSessionFamily ? `${agentsButtonLabel} (Ctrl+A)` : agentsButtonLabel}
       aria-label={agentsButtonLabel}
+      aria-keyshortcuts={activeSessionFamily ? "Control+A" : undefined}
       aria-pressed={activeTopPanel === "agents"}
       style={{
         position: "relative",
@@ -2797,18 +2841,20 @@ export function AppShell() {
             }}>
               {activeTopPanel === "agents" && activeSessionFamily && selectedSession && (
                 <AgentSessionPanel
+                  controlRef={agentSwitcherRef}
                   rootSession={activeSessionFamily.root}
                   subagents={activeSessionFamily.subagents}
                   selectedSessionId={selectedSession.id}
                   runningSessionIds={runningSessionIds}
                   // A pick closes the switcher, so the strip (where it shows) takes over at once.
                   onSelectSession={(session) => {
-                    setActiveTopPanel(null);
+                    dismissAgentSwitcher();
                     handleSelectSession(session);
-                    requestAnimationFrame(() => focusIfLost(document, agentsButtonRef.current));
                   }}
+                  onDismiss={dismissAgentSwitcher}
                   openSubagentTabIds={openSubagentTabIds}
                   onToggleSubagentTab={handleToggleSubagentTab}
+                  onOpenMemberTab={handleOpenMemberTabFromKeyboard}
                   onNewSideChat={() => handleNewSideChat(activeSessionFamily.root.id)}
                   onDeleteMember={(sessionId) => handleDeleteMember(sessionId, activeSessionFamily.root)}
                 />
