@@ -62,7 +62,7 @@ export function isModelSelectorShortcut(event: ControlLetterEvent): boolean {
 
 export function isAgentSwitcherShortcut(event: ControlLetterEvent & { keyCode?: number }): boolean {
   // Safari can report the IME's committing key with isComposing already false.
-  return event.keyCode !== 229 && isControlLetter(event, "a");
+  return event.keyCode !== 229 && isControlLetter(event, "s");
 }
 
 /**
@@ -98,7 +98,7 @@ interface UseGlobalKeyboardShortcutsOptions {
   onNewSession?: (cwd: string) => void;
   /** Called when Ctrl+L is pressed: open the focused chat's model picker. */
   onOpenModelSelector?: () => void;
-  /** Called on Ctrl+A; only consume the key when the switcher can open. */
+  /** Called on Ctrl+S; only consume the key when the switcher can open. */
   onOpenAgentSwitcher?: (event: KeyboardEvent) => void;
   /** The currently selected project directory (sidebar cwd). */
   activeCwd?: string | null;
@@ -113,7 +113,7 @@ interface UseGlobalKeyboardShortcutsOptions {
  *                  (see `isNewSessionShortcut()` for macOS and AltGr)
  *   Ctrl+L       – open the composer's model picker (`ModelSelector`'s
  *                  imperative `open()`; ignored mid-composition)
- *   Ctrl+A       – open the Agents switcher for the current session
+ *   Ctrl+S       – open the Agents switcher for the current session
  *
  * Note: Esc inside <textarea> or <input> is deliberately NOT handled here.
  * ChatInput manages its own Esc logic (closing slash / @ file menus, stopping

@@ -62,10 +62,10 @@ Coverage:
   session, directory, draft, files and group expansion; + still opens in the
   same tab, and no session is created, copied, prompted or stopped. An
   unavailable directory shows the validation error instead of another session.
-- Ctrl+A opens Agents from the composer. Arrow keys move between rows, Enter
+- Ctrl+S opens Agents from the composer. Arrow keys move between rows, Enter
   opens the selected session in the main chat like a click, and Alt+Enter opens
   or focuses its split tab while leaving the main session and draft intact.
-  Search keeps Ctrl+A.
+  Ctrl+A still selects the draft text.
 - Ctrl+L follows focus between the main chat and an open side chat (including
   its tab), and opens only that chat's model picker.
 - The model picker, with a synthetic catalog: on a phone, a simulated keyboard

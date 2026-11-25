@@ -114,7 +114,7 @@ function lastAgentTabId(tabs: readonly { sessionId: string }[]): string | null {
   return last ? `agent:${last.sessionId}` : null;
 }
 
-function keepsCtrlA(target: EventTarget | null): boolean {
+function keepsAgentShortcut(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.closest('[role="dialog"], .xterm')) return true;
   if (target.matches("textarea.chat-input-textarea")) return false;
@@ -1141,7 +1141,7 @@ export function AppShell() {
       (focusedPanelChat ? panelChatInputRef : chatInputRef).current?.openModelSelector();
     },
     onOpenAgentSwitcher: (event) => {
-      if (!activeSessionFamily || keepsCtrlA(event.target) || document.querySelector('[aria-modal="true"]')) return;
+      if (!activeSessionFamily || keepsAgentShortcut(event.target) || document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
       // The expanded panel covers the Agents toolbar. Keep its tabs while revealing it.
       setRightPanelExpanded(false);
@@ -1990,9 +1990,9 @@ export function AppShell() {
       // On a narrow phone it sits outside the More menu, so it leaves that menu as it is.
       onClick={() => toggleTopPanel("agents", mobile && !isNarrowMobile)}
       disabled={!activeSessionFamily}
-      title={activeSessionFamily ? `${agentsButtonLabel} (Ctrl+A)` : agentsButtonLabel}
+      title={activeSessionFamily ? `${agentsButtonLabel} (Ctrl+S)` : agentsButtonLabel}
       aria-label={agentsButtonLabel}
-      aria-keyshortcuts={activeSessionFamily ? "Control+A" : undefined}
+      aria-keyshortcuts={activeSessionFamily ? "Control+S" : undefined}
       aria-pressed={activeTopPanel === "agents"}
       style={{
         position: "relative",
