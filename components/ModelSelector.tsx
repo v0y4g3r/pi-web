@@ -143,7 +143,14 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
     setFilter("");
     setOpen(true);
   }, [locked]);
-  useImperativeHandle(ref, () => ({ open: openMenu }), [openMenu]);
+  useImperativeHandle(ref, () => ({
+    open() {
+      if (locked || open) return;
+      // A short list has no filter to take focus, so keyboard navigation starts on the trigger.
+      triggerRef.current?.focus({ preventScroll: true });
+      openMenu();
+    },
+  }), [locked, open, openMenu]);
   // Options arrive in pi's /model order (orderSelectorModels()); never re-sort
   // them, or a models.json provider loses the order its file gives (#783).
   const filteredOptions = filterModelOptions(listed ?? [], filter);

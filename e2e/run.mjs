@@ -20,7 +20,7 @@ import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
-import { checkModelSelector } from "./model-selector.mjs";
+import { checkFocusedModelShortcut, checkModelSelector } from "./model-selector.mjs";
 import { checkFilesPlacement, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkSessionTransport } from "./session-transport.mjs";
@@ -276,6 +276,7 @@ try {
   await context.tracing.start({ screenshots: true, snapshots: true });
   page = await context.newPage();
   await checkGitCompare(page, { base, fixture: gitCompare });
+  await checkFocusedModelShortcut(page, { base, sessionId: BRANCH });
   await context.tracing.stop();
   await context.close();
   context = undefined;

@@ -1,6 +1,44 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 
+// A real side chat with a synthetic catalog; no model is selected or prompted.
+export async function checkFocusedModelShortcut(page, { base, sessionId }) {
+  const modelsRoute = /\/api\/models(?:\?|$)/;
+  await page.route(modelsRoute, (route) => route.fulfill({ json: {
+    models: { "e2e:model-0": "Model 0" },
+    modelList: [{ provider: "e2e", id: "model-0", name: "Model 0" }],
+    defaultModel: { provider: "e2e", modelId: "model-0" },
+  } }));
+  let sideId;
+  try {
+    await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Agents", exact: true }).click();
+    const fork = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${sessionId}/fork`);
+    await page.getByRole("button", { name: "New side chat", exact: true }).click();
+    sideId = (await (await fork).json()).session.id;
+
+    const panel = page.locator("#file-panel");
+    const sideInput = panel.locator("textarea.chat-input-textarea");
+    const mainInput = page.locator("textarea.chat-input-textarea").first();
+    const toggle = 'button[aria-keyshortcuts="Control+L"]';
+    const main = page.locator(toggle).first();
+    const side = panel.locator(toggle);
+    await side.waitFor();
+    await main.waitFor();
+    for (const [focus, expected, other] of [[sideInput, side, main], [mainInput, main, side], [panel.getByRole("tab", { name: /Side chat/ }), side, main]]) {
+      await focus.press("Control+l");
+      await expected.and(page.locator('[aria-expanded="true"]')).waitFor({ timeout: 5000 });
+      assert.equal(await other.getAttribute("aria-expanded"), "false", "must not also open the other chat's picker");
+      await page.keyboard.press("Escape");
+      await expected.and(page.locator('[aria-expanded="false"]')).waitFor();
+    }
+    console.log("PASS: Ctrl+L opens the model picker of the focused main or side chat");
+  } finally {
+    if (sideId) await page.request.delete(`${base}/api/sessions/${encodeURIComponent(sideId)}`);
+    await page.unroute(modelsRoute);
+  }
+}
+
 // Synthetic catalog in a fresh composer: nothing is selected or prompted.
 export async function checkModelSelector(page, { base, project, artifacts }) {
   const mobile = page.viewportSize().width <= 640;

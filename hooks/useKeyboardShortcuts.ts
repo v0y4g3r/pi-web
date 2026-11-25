@@ -92,7 +92,7 @@ export function isNewSessionShortcut(event: {
 interface UseGlobalKeyboardShortcutsOptions {
   /** Called when Ctrl+Alt+N is pressed. Receives current cwd. */
   onNewSession?: (cwd: string) => void;
-  /** Called when Ctrl+L is pressed: open the composer's model picker. */
+  /** Called when Ctrl+L is pressed: open the focused chat's model picker. */
   onOpenModelSelector?: () => void;
   /** The currently selected project directory (sidebar cwd). */
   activeCwd?: string | null;
@@ -128,7 +128,7 @@ export function useGlobalKeyboardShortcuts(
       }
 
       // ---- Ctrl+L: open the model picker ----
-      if (onOpenModelSelector && isModelSelectorShortcut(e)) {
+      if (onOpenModelSelector && !e.defaultPrevented && isModelSelectorShortcut(e)) {
         e.preventDefault();
         onOpenModelSelector();
         return;

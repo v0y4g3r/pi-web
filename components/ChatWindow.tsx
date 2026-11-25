@@ -74,7 +74,7 @@ interface Props {
   onAttentionNeeded?: (request: BlockingExtensionUiRequest) => void;
   onSessionCreated?: (session: SessionInfo, sourceDraftKey: string) => void;
   onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
-  /** A subagent's or side chat's tab beside the main chat: the page's global shortcuts stay with the main chat. */
+  /** A subagent's or side chat's tab; leave the page's global Escape to the main chat. */
   panel?: boolean;
   /** `/side`: a side chat was forked from this session; open its tab. */
   onSideSession?: (session: SessionInfo, prompt: string | null, draft?: string) => void;

@@ -69,7 +69,7 @@ task or losing the parent's context.
    in new chat": two ways to ask something aside were one too many. The composer's
    Side chat button during a run and New side chat on the main agent's switcher row
    are the same again. All open a right-panel tab: `SessionChatPanel`, a `ChatWindow` for that session, which subagent
-   tabs use too. It rewrites no URL, and global shortcuts stay with the main chat. In
+   tabs use too. It rewrites no URL. Global Escape stays with the main chat; Ctrl+L follows the focused chat. In
    the Agents switcher a row opens the side chat in the main chat, as a subagent's
    does, its button toggles the tab, and its Delete removes that one side chat after the
    sidebar's confirmation (a run stops; a main chat showing it goes back to the parent). That is only

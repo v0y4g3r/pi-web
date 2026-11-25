@@ -353,6 +353,7 @@ export function AppShell() {
     reclampRightPanelWidth();
   }, [reclampRightPanelWidth, reclampSidebarWidth, rightPanelOpen]);
   const chatInputRef = useRef<ChatInputHandle | null>(null);
+  const panelChatInputRef = useRef<ChatInputHandle | null>(null);
   // `/side <prompt>`: the text that seeds the side chat's composer, until its panel consumes it.
   const [sideChatPrompts, setSideChatPrompts] = useState<Record<string, string>>({});
   const topBarRef = useRef<HTMLDivElement>(null);
@@ -1121,7 +1122,11 @@ export function AppShell() {
   // Global keyboard shortcuts (handles Esc, Ctrl+Alt+N etc.)
   useGlobalKeyboardShortcuts({
     onNewSession: (cwd: string) => handleNewSession(`kb-${Date.now()}`, cwd),
-    onOpenModelSelector: () => chatInputRef.current?.openModelSelector(),
+    onOpenModelSelector: () => {
+      const focusedPanelChat = rightPanelOpen && activeFileTabId?.startsWith("agent:")
+        && rightPanelResizer.panelRef.current?.contains(document.activeElement);
+      (focusedPanelChat ? panelChatInputRef : chatInputRef).current?.openModelSelector();
+    },
     activeCwd,
   });
 
@@ -3271,6 +3276,7 @@ export function AppShell() {
             <SessionChatPanel
               key={activeAgentTab.sessionId}
               sessionId={activeAgentTab.sessionId}
+              chatInputRef={panelChatInputRef}
               onSessionEnded={handleSessionEnded}
               running={runningSessionIds.has(activeAgentTab.sessionId)}
               initialPrompt={sideChatPrompts[activeAgentTab.sessionId]}
