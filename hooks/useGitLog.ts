@@ -12,7 +12,7 @@ export interface GitLogHistory {
   loadingMore: boolean;
   error: string | null;
   /** Load the first page again (first show, refresh, another scope or project). */
-  refresh: () => void;
+  refresh: () => Promise<void>;
   /** Append the next page to the commits already listed. */
   loadMore: () => void;
 }

@@ -539,6 +539,7 @@ export const zhCNLocale: LocalePlugin = {
     "git.backToFiles": "返回文件列表",
     "git.changedFiles": "{count} 个文件变更",
     "git.compareBase": "对比基线分支",
+    "git.compareUseDefault": "使用仓库默认基线",
     "git.compareSwap": "交换两侧",
     "git.compareTargetCurrent": "当前分支（{name}）",
     "git.compareTarget": "目标分支",

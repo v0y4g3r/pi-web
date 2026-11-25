@@ -26,6 +26,24 @@ const NARROW_WIDTH = 960;
 // The commit list gives the graph one column per lane, then the text the rest.
 const GRAPH_LANE_STEP = 12;
 const DIFF_LAYOUT_KEY = "pi-web-git-diff-layout";
+const DEFAULT_BASE_OPTION = "default";
+
+function compareBaseStorageKey(repositoryKey: string): string {
+  return `pi-web:git-compare-base:${repositoryKey}`;
+}
+
+function restoreCompareBase(repositoryKey: string): string | null {
+  try { return window.localStorage.getItem(compareBaseStorageKey(repositoryKey)); }
+  catch { return null; }
+}
+
+function rememberCompareBase(repositoryKey: string, fullName: string | null): void {
+  const key = compareBaseStorageKey(repositoryKey);
+  try {
+    if (fullName === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, fullName);
+  } catch { /* storage is optional */ }
+}
 
 function restoreDiffLayout(): GitDiffLayout {
   try {
@@ -53,17 +71,26 @@ export function GitHistoryPanel({ cwd }: Props) {
 
   const [scope, setScope] = useState<GitLogScope>({ kind: "current" });
   const history = useGitLog(cwd, scope);
-  // A base turns the panel into "everything the compared branch changed since
-  // it diverged from that base"; null keeps the commit list. The target is the
-  // other side: null compares the checked-out branch, a name compares that
-  // branch instead (neither side has to be checked out).
-  const [base, setBase] = useState<string | null>(null);
+  const repositoryKey = history.log?.repositoryKey ?? null;
+  const defaultBase = history.log?.defaultCompareBase ?? null;
+  const branches = history.log?.branches ?? [];
+  const [compareOpen, setCompareOpen] = useState(true);
+  const [basePreference, setBasePreference] = useState<{ repositoryKey: string; fullName: string | null } | null>(null);
+  const restored = repositoryKey !== null && basePreference?.repositoryKey === repositoryKey;
+  const savedBase = restored ? basePreference.fullName : null;
+  // Wait for the override before requesting a diff, and don't use a saved ref
+  // that this repo no longer lists (a branch may have been deleted or pruned).
+  const baseBranch = compareOpen && restored
+    ? branches.find((branch) => branch.fullName === savedBase)
+      ?? branches.find((branch) => branch.name === defaultBase)
+    : undefined;
+  const base = baseBranch?.name ?? null;
   const [target, setTarget] = useState<string | null>(null);
   const range = useGitRange(cwd, base, target, t);
   const commits = useMemo(() => history.log?.commits ?? [], [history.log]);
 
   const [selectedSha, setSelectedSha] = useState<string | null>(null);
-  const detail = useGitCommitDetail(cwd, selectedSha, t);
+  const detail = useGitCommitDetail(cwd, base === null && restored ? selectedSha : null, t);
 
   const [detailOpen, setDetailOpen] = useState(false);
   const [layout, setLayout] = useState<GitDiffLayout>("split");
@@ -83,6 +110,11 @@ export function GitHistoryPanel({ cwd }: Props) {
   useEffect(() => {
     setDetailOpen(!narrow);
   }, [narrow]);
+
+  // The automatic default follows Git; only the user's override is stored.
+  useEffect(() => {
+    if (repositoryKey) setBasePreference({ repositoryKey, fullName: restoreCompareBase(repositoryKey) });
+  }, [repositoryKey]);
 
   // The diff layout is a per-browser choice, restored after hydration.
   useEffect(() => {
@@ -130,23 +162,29 @@ export function GitHistoryPanel({ cwd }: Props) {
   );
 
   const currentBranch = history.log?.currentBranch ?? null;
-  // The two sides trade places; the checked-out branch stands in for an empty
-  // target, so a swap from HEAD is still a concrete pair of names.
+  const chooseBase = (fullName: string | null) => {
+    if (!repositoryKey) return;
+    setBasePreference({ repositoryKey, fullName });
+    rememberCompareBase(repositoryKey, fullName);
+    setCompareOpen(true);
+  };
+
+  // A swap makes the current target the next explicit base. A detached HEAD
+  // isn't a branch the picker can save.
+  const swapBase = branches.find((branch) => target ? branch.name === target : branch.current);
   const swapSides = () => {
-    if (!base) return;
-    const otherSide = target ?? currentBranch;
-    if (!otherSide) return;
+    if (!base || !swapBase) return;
     setTarget(base);
-    setBase(otherSide);
+    chooseBase(swapBase.fullName);
   };
 
   // The pickers list a branch's name with its short id; the menu's filter
   // searches both, so a branch is found by either (#compare).
-  const branches = history.log?.branches ?? [];
   const localBranches = branches.filter((branch) => !branch.remote);
   const remoteBranches = branches.filter((branch) => branch.remote);
-  const branchOptions: GitBranchOption[] = [...localBranches, ...remoteBranches].map((branch) => ({
+  const branchOptions = [...localBranches, ...remoteBranches].map((branch) => ({
     value: branch.name,
+    fullName: branch.fullName,
     label: branch.name,
     note: branch.shortSha,
     branch: true,
@@ -161,7 +199,13 @@ export function GitHistoryPanel({ cwd }: Props) {
     { value: "all", label: t("git.scopeAll") },
     ...branchOptions.map((option) => ({ ...option, value: `branch:${option.value}` })),
   ];
-  const baseOptions: GitBranchOption[] = [{ value: "", label: t("git.noCompare") }, ...branchOptions];
+  const baseOptions: GitBranchOption[] = [
+    { value: "", label: t("git.noCompare") },
+    ...(defaultBase || savedBase
+      ? [{ value: DEFAULT_BASE_OPTION, label: t("git.compareUseDefault"), note: defaultBase ?? undefined }]
+      : []),
+    ...branchOptions.map(({ fullName, ...option }) => ({ ...option, value: fullName })),
+  ];
   const targetOptions: GitBranchOption[] = [
     { value: "", label: currentBranch ? t("git.compareTargetCurrent", { name: currentBranch }) : t("git.compareTarget") },
     ...branchOptions,
@@ -192,11 +236,15 @@ export function GitHistoryPanel({ cwd }: Props) {
       <GitBranchPicker
         name="base"
         label={t("git.compareBase")}
-        value={base ?? ""}
+        value={baseBranch?.fullName ?? ""}
         options={baseOptions}
         placeholder={t("git.compareBase")}
         active={base !== null}
-        onChange={(value) => setBase(value || null)}
+        disabled={!restored}
+        onChange={(value) => {
+          if (value === "") setCompareOpen(false);
+          else chooseBase(value === DEFAULT_BASE_OPTION ? null : value);
+        }}
       />
       {base !== null && (
         <>
@@ -212,7 +260,7 @@ export function GitHistoryPanel({ cwd }: Props) {
           <GitPanelButton
             title={t("git.compareSwap")}
             onClick={swapSides}
-            disabled={!currentBranch && !target}
+            disabled={!swapBase}
           >
             ⇄
           </GitPanelButton>
@@ -221,10 +269,12 @@ export function GitHistoryPanel({ cwd }: Props) {
       <GitPanelButton
         title={t("git.refresh")}
         onClick={() => {
-          if (base === null) history.refresh();
-          else range.refresh();
+          // Refresh the branch list too: the default and available refs may have changed.
+          void history.refresh().then(() => {
+            if (base !== null) range.refresh();
+          });
         }}
-        disabled={base === null ? history.loading : range.state.status === "loading"}
+        disabled={history.loading || (base !== null && range.state.status === "loading")}
         variant="bordered"
       >
         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -251,7 +301,7 @@ export function GitHistoryPanel({ cwd }: Props) {
 
   const body = (() => {
     if (!cwd) return <CenteredNotice>{t("git.noCwd")}</CenteredNotice>;
-    if (history.loading) return <CenteredNotice>{t("git.loading")}</CenteredNotice>;
+    if (history.loading || (repositoryKey !== null && !restored)) return <CenteredNotice>{t("git.loading")}</CenteredNotice>;
     if (history.error) {
       return <CenteredNotice tone="error">{t("git.loadFailed")}: {history.error}</CenteredNotice>;
     }

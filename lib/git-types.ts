@@ -45,6 +45,8 @@ export interface GitCommitSummary {
 export interface GitBranchRef {
   /** Short name: "main", "origin/main". */
   name: string;
+  /** Stable ref name, even when Git disambiguates the short name. */
+  fullName: string;
   current: boolean;
   remote: boolean;
   shortSha: string;
@@ -59,6 +61,10 @@ export type GitLogScope =
 export interface GitLogResponse {
   isGitRepository: boolean;
   repositoryRoot: string | null;
+  /** Opaque identity shared by this repository's linked worktrees. */
+  repositoryKey: string | null;
+  /** Short branch name to use as the compare base unless overridden. */
+  defaultCompareBase: string | null;
   /** null on an unborn or detached HEAD. */
   currentBranch: string | null;
   headSha: string | null;

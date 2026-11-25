@@ -14,6 +14,7 @@ import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } fr
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkComposerFocus } from "./composer-focus.mjs";
 import { checkTouchQuoteSelection } from "./quote-selection.mjs";
+import { checkGitCompare, createGitCompareFixtures } from "./git-compare.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
@@ -160,6 +161,7 @@ try {
   const projectNavigation = createProjectNavigationFixtures({ agentDir, sessionDir, timestamp });
   const directoryPicker = createDirectoryPickerFixtures(agentDir);
   const missingCwdFork = createMissingCwdForkFixtures({ agentDir, sessionDir, timestamp });
+  const gitCompare = createGitCompareFixtures(agentDir);
 
   const probe = createServer();
   probe.listen(0, "127.0.0.1");
@@ -265,6 +267,15 @@ try {
   await context.tracing.start({ screenshots: true, snapshots: true });
   page = await context.newPage();
   await checkTouchQuoteSelection(page, { base, sessionId: BRANCH });
+  await context.tracing.stop();
+  await context.close();
+  context = undefined;
+  page = undefined;
+
+  context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
+  await context.tracing.start({ screenshots: true, snapshots: true });
+  page = await context.newPage();
+  await checkGitCompare(page, { base, fixture: gitCompare });
   await context.tracing.stop();
   await context.close();
   context = undefined;

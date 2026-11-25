@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { findRepositoryRoot, GIT_MAX_BUFFER, runGit } from "./git-exec";
 import {
   mergeGitCommitFiles,
@@ -33,6 +34,8 @@ export function isCommitSha(value: string): boolean {
 const NO_REPOSITORY: GitLogResponse = {
   isGitRepository: false,
   repositoryRoot: null,
+  repositoryKey: null,
+  defaultCompareBase: null,
   currentBranch: null,
   headSha: null,
   branches: [],
@@ -61,7 +64,9 @@ async function readHead(repositoryRoot: string): Promise<{ currentBranch: string
 export async function readBranches(repositoryRoot: string): Promise<GitBranchRef[]> {
   try {
     const output = await runGit(repositoryRoot, [
-      "for-each-ref",
+      // Range requests use these short names, so they must still resolve to the
+      // same refs if the repository turned off ambiguity warnings.
+      "-c", "core.warnAmbiguousRefs=true", "for-each-ref",
       "--format=%(refname:short)%09%(HEAD)%09%(objectname:short)%09%(refname)",
       "refs/heads",
       "refs/remotes",
@@ -84,11 +89,19 @@ function revisionArgs(scope: GitLogScope, branches: readonly GitBranchRef[]): st
   return ["HEAD"];
 }
 
+async function readRepositoryKey(root: string): Promise<string> {
+  const commonDir = await runGit(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).catch(() => "");
+  // Linked worktrees share this directory; the browser only needs its stable identity.
+  return createHash("sha256").update(commonDir.replace(/\r?\n$/, "") || root).digest("hex");
+}
+
 export async function getGitLog(cwd: string, request: GitLogRequest): Promise<GitLogResponse> {
   const repositoryRoot = await findRepositoryRoot(cwd);
   if (!repositoryRoot) return NO_REPOSITORY;
 
-  const [head, branches] = await Promise.all([readHead(repositoryRoot), readBranches(repositoryRoot)]);
+  const [head, branches, repositoryKey] = await Promise.all([
+    readHead(repositoryRoot), readBranches(repositoryRoot), readRepositoryKey(repositoryRoot),
+  ]);
   let commits: ReturnType<typeof parseGitLog>;
   try {
     const output = await runGit(repositoryRoot, [
@@ -111,6 +124,8 @@ export async function getGitLog(cwd: string, request: GitLogRequest): Promise<Gi
   return {
     isGitRepository: true,
     repositoryRoot,
+    repositoryKey,
+    defaultCompareBase: branches.find((branch) => branch.fullName === "refs/heads/main")?.name ?? null,
     currentBranch: head.currentBranch,
     headSha: head.headSha,
     branches,

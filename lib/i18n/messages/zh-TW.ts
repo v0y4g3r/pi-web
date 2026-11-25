@@ -539,6 +539,7 @@ export const zhTWLocale: LocalePlugin = {
     "git.backToFiles": "返回檔案清單",
     "git.changedFiles": "{count} 個檔案變更",
     "git.compareBase": "對比基準分支",
+    "git.compareUseDefault": "使用儲存庫預設基準",
     "git.compareSwap": "交換兩側",
     "git.compareTargetCurrent": "目前分支（{name}）",
     "git.compareTarget": "目標分支",

@@ -539,6 +539,7 @@ export const enLocale: LocalePlugin = {
     "git.backToFiles": "Back to the file list",
     "git.changedFiles": "{count} files changed",
     "git.compareBase": "Compare with base",
+    "git.compareUseDefault": "Use repository default",
     "git.compareSwap": "Swap the two sides",
     "git.compareTargetCurrent": "Current branch ({name})",
     "git.compareTarget": "Target branch",

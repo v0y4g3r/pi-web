@@ -27,6 +27,10 @@ Coverage:
   disabled/invalid gzip quality values, and identity encoding. File-watch SSE
   delivers connected/change events without compression or buffering (Next 16.4.6
   transport; the route tests call the handlers, which cannot see it).
+- Git Compare defaults to local `main` even when remote `main` refs exist,
+  remembers a manual base across reloads and worktrees of that repository,
+  and returns to the default after resetting. A different repository keeps
+  its own base.
 - A 5,000-message session opens with exactly the last 50 entries, bounded
   detail/context responses, and no browser errors.
 - Desktop and mobile scrolling load two consecutive older pages. Each response
