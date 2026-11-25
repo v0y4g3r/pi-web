@@ -1640,6 +1640,20 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     [sessionFamilies],
   );
 
+  // Sidebar rows represent families, but the main chat may show a member.
+  // Remember that selection for this page, independently of right-panel tabs.
+  const lastMainChatMemberByRoot = useRef(new Map<string, string>());
+  useLayoutEffect(() => {
+    if (!selectedSessionId) return;
+    const remembered = lastMainChatMemberByRoot.current;
+    if (familyByRootId.has(selectedSessionId)) {
+      remembered.delete(selectedSessionId);
+      return;
+    }
+    const family = sessionFamilies.find(({ subagents }) => subagents.some(({ id }) => id === selectedSessionId));
+    if (family) remembered.set(family.root.id, selectedSessionId);
+  }, [familyByRootId, selectedSessionId, sessionFamilies]);
+
   // Every session id of an archived family (search tags them), and how many
   // families each project has in the archive.
   const archiveIndex = useMemo(() => {
@@ -2566,7 +2580,11 @@ export function SessionSidebar({ selectedSessionId, onSelectSession, onSelectSid
     : null;
 
   const handleSelectFamily = useCallback((family: SessionFamily) => {
-    handleSelectSessionFromList(family.root);
+    const remembered = lastMainChatMemberByRoot.current;
+    const memberId = remembered.get(family.root.id);
+    const member = memberId ? family.subagents.find(({ id }) => id === memberId) : undefined;
+    if (!member) remembered.delete(family.root.id);
+    handleSelectSessionFromList(member ?? family.root);
   }, [handleSelectSessionFromList]);
 
   // Every group at once: a group's menu, or Alt+click on its header.

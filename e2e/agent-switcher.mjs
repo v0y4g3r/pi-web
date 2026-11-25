@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childId, childTitle }) {
+export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childId, childTitle, otherSessionId }) {
   await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
   const switcher = page.getByRole("listbox", { name: "Agents", exact: true });
   const searchButton = page.getByRole("button", { name: "Search conversations", exact: true });
@@ -57,14 +57,26 @@ export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childI
   await page.waitForURL((url) => url.searchParams.get("session") === childId);
   await switcher.waitFor({ state: "hidden" });
   await tab.waitFor({ state: "detached" });
-  await page.getByText("Sample agent answer", { exact: true }).waitFor();
+  const childAnswer = page.getByText("Sample agent answer", { exact: true });
+  await childAnswer.waitFor();
+
+  const sidebarLink = (id) => page.locator(`#session-sidebar a.session-tree-main[href="?session=${id}"]`);
+  const switchAwayAndBack = async (expectedId) => {
+    await sidebarLink(otherSessionId).click();
+    await page.waitForURL((url) => url.searchParams.get("session") === otherSessionId);
+    await sidebarLink(sessionId).click();
+    await page.waitForURL((url) => url.searchParams.get("session") === expectedId, { timeout: 10_000 });
+  };
+  await switchAwayAndBack(childId);
+  await childAnswer.waitFor();
 
   await page.keyboard.press("Control+s");
   await child.and(focused).waitFor();
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   await page.waitForURL((url) => url.searchParams.get("session") === sessionId);
+  await switchAwayAndBack(sessionId);
   await composer.waitFor();
   assert.equal(await composer.inputValue(), draft);
-  console.log("PASS: Ctrl+S and arrows navigate Agents; Enter opens the main chat and Alt+Enter opens the side panel");
+  console.log("PASS: Agents keyboard navigation and sidebar return to the last main-chat member");
 }
