@@ -917,6 +917,7 @@ export const enLocale: LocalePlugin = {
     "chat.quoteSelection": "Quote",
     "chat.askInSideChat": "Ask in side chat",
     "chat.quoteInSideChat": "Quote in side chat",
+    "chat.copyQuote": "Copy quote",
     "chat.newQuoteChat": "Side chat about selected text",
     "chat.attachFiles": "Attach files",
     "chat.previewImage": "Preview image",

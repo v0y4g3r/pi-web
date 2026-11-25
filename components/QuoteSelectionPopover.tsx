@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { buildQuotedSelection } from "@/lib/quoted-selection";
+import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { errorMessage } from "@/lib/errors";
@@ -16,6 +17,28 @@ interface Props {
   startSideChat?: (prompt: string | null, quote: string, draft?: string) => Promise<string | null | undefined>;
 }
 
+interface QuotedSelection {
+  text: string;
+  top: number;
+  left: number;
+}
+
+function readQuotedSelection(root: HTMLElement | null): QuotedSelection | null {
+  const selection = document.getSelection();
+  if (!root || !selection?.rangeCount || selection.isCollapsed) return null;
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.commonAncestorContainer)) return null;
+  const text = selection.toString().trim();
+  if (!text) return null;
+
+  const rect = range.getBoundingClientRect();
+  return {
+    text,
+    top: Math.min(window.innerHeight - 44, rect.bottom + 8),
+    left: Math.max(64, Math.min(window.innerWidth - 64, rect.left + rect.width / 2)),
+  };
+}
+
 /**
  * The selected-text popover (Settings › General). Its state lives here, not in
  * ChatWindow: a selection made or cleared re-renders this popover alone, never
@@ -23,14 +46,12 @@ interface Props {
  */
 export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: Props) {
   const { t } = useI18n();
-  const [quotedSelection, setQuotedSelection] = useState<{
-    text: string;
-    top: number;
-    left: number;
-  } | null>(null);
+  const [quotedSelection, setQuotedSelection] = useState<QuotedSelection | null>(null);
   const [quoteInputOpen, setQuoteInputOpen] = useState(false);
   const [quoteSubmitting, setQuoteSubmitting] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [copiedQuote, setCopiedQuote] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const quotePopoverRef = useRef<HTMLDivElement | null>(null);
   const quoteChatInputRef = useRef<ChatInputHandle | null>(null);
   const closeQuotedSelection = useCallback(() => {
@@ -39,31 +60,77 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
     setQuoteError(null);
   }, []);
 
+  // The copied flash's timer never outlives the popover.
+  useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
+
   useEffect(() => {
     if (quoteInputOpen) return;
-    const captureQuotedSelection = (event: PointerEvent) => {
-      const root = rootRef.current;
-      if (!root || !(event.target instanceof Node) || !root.contains(event.target)) return;
-      const selection = window.getSelection();
-      const range = selection?.rangeCount ? selection.getRangeAt(0) : null;
-      if (!selection || selection.isCollapsed || !range || !root.contains(range.commonAncestorContainer)) {
-        setQuotedSelection(null);
+    const touchInput = window.matchMedia("(any-pointer: coarse)");
+    let pointerType: string | undefined;
+    let captureFrame: number | undefined;
+    let pressedAction: number | undefined;
+    let selectionChangedDuringPress = false;
+
+    const captureQuotedSelection = () => {
+      const next = readQuotedSelection(rootRef.current);
+      setQuotedSelection((current) => (
+        next?.text === current?.text && next?.top === current?.top && next?.left === current?.left ? current : next
+      ));
+    };
+    const cancelCapture = () => {
+      if (captureFrame === undefined) return;
+      cancelAnimationFrame(captureFrame);
+      captureFrame = undefined;
+    };
+    const onSelectionChange = () => {
+      // Native handles can change the range without a DOM pointerup. Mouse
+      // selection still waits for release, even on a touchscreen laptop.
+      if (pointerType === "mouse" || (!pointerType && !touchInput.matches)) return;
+      if (pressedAction !== undefined) {
+        selectionChangedDuringPress = true;
         return;
       }
-      const text = selection.toString().trim();
-      if (!text) {
-        setQuotedSelection(null);
-        return;
-      }
-      const rect = range.getBoundingClientRect();
-      setQuotedSelection({
-        text,
-        top: Math.min(window.innerHeight - 44, rect.bottom + 8),
-        left: Math.max(64, Math.min(window.innerWidth - 64, rect.left + rect.width / 2)),
+      if (captureFrame !== undefined) return;
+      captureFrame = requestAnimationFrame(() => {
+        captureFrame = undefined;
+        captureQuotedSelection();
       });
     };
-    document.addEventListener("pointerup", captureQuotedSelection);
-    return () => document.removeEventListener("pointerup", captureQuotedSelection);
+    const onPointerDown = (event: PointerEvent) => {
+      if (!event.isPrimary) return;
+      pointerType = event.pointerType;
+      // Touching a toolbar action can clear the native range before its click.
+      const pressingToolbar = pointerType !== "mouse" && event.target instanceof Node
+        && quotePopoverRef.current?.contains(event.target);
+      pressedAction = pressingToolbar ? event.pointerId : undefined;
+      selectionChangedDuringPress = pressedAction !== undefined && captureFrame !== undefined;
+      cancelCapture();
+    };
+    const onPointerEnd = (event: PointerEvent) => {
+      if (pressedAction !== undefined) {
+        if (pressedAction !== event.pointerId) return;
+        pressedAction = undefined;
+        if (selectionChangedDuringPress) onSelectionChange();
+        selectionChangedDuringPress = false;
+      } else if (event.type === "pointerup" && event.target instanceof Node && rootRef.current?.contains(event.target)) {
+        cancelCapture();
+        captureQuotedSelection();
+      }
+    };
+
+    document.addEventListener("selectionchange", onSelectionChange);
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("pointerup", onPointerEnd);
+    document.addEventListener("pointercancel", onPointerEnd);
+    return () => {
+      cancelCapture();
+      document.removeEventListener("selectionchange", onSelectionChange);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("pointerup", onPointerEnd);
+      document.removeEventListener("pointercancel", onPointerEnd);
+    };
   }, [rootRef, quoteInputOpen]);
 
   useEffect(() => {
@@ -146,6 +213,17 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
   }, [quotedSelection, quoteSubmitting, closeQuotedSelection, startSideChat]);
 
   if (!quotedSelection) return null;
+  const quoteCopied = copiedQuote === quotedSelection.text;
+  const copyQuote = () => {
+    const text = quotedSelection.text;
+    void copyText(buildQuotedSelection(text).trimEnd()).then(() => {
+      if (!quotePopoverRef.current) return;
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      setCopiedQuote(text);
+      copyTimerRef.current = setTimeout(() => setCopiedQuote(null), 1400);
+    }, () => setCopiedQuote((current) => current === text ? null : current));
+  };
+
   return createPortal(
     <div
       ref={quotePopoverRef}
@@ -163,6 +241,7 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
         maxWidth: "calc(100vw - 16px)",
         maxHeight: "calc(var(--app-viewport-height, 100dvh) - 16px)",
         overflowY: "auto",
+        touchAction: quoteInputOpen ? undefined : "manipulation",
         padding: quoteInputOpen ? 12 : 3,
         border: "1px solid var(--border)",
         borderRadius: 6,
@@ -206,6 +285,20 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
           <path d="M5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" />
         </svg>
         <span>{t("chat.quoteSelection")}</span>
+      </button>
+      <button
+        type="button"
+        className="file-viewer-icon-button"
+        title={t("chat.copyQuote")}
+        aria-label={t("chat.copyQuote")}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={copyQuote}
+        style={{ width: "auto", height: 35, flex: "0 0 auto", gap: 5, padding: "0 10px", border: "none", fontSize: 12, fontWeight: 500 }}
+      >
+        {quoteCopied
+          ? <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}><polyline points="4 12.5 9.5 18 20 6.5" /></svg>
+          : <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>}
+        <span>{quoteCopied ? t("i18n.copied") : t("chat.copyQuote")}</span>
       </button>
       {startSideChat && (
         <button

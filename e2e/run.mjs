@@ -13,6 +13,7 @@ import { checkFilePanel, checkLargeHtmlStorage, filePanelFixture, largeStorageFi
 import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkComposerFocus } from "./composer-focus.mjs";
+import { checkTouchQuoteSelection } from "./quote-selection.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
@@ -260,6 +261,15 @@ try {
   }
 
   browser = await chromium.launch();
+  context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-US", isMobile: true, hasTouch: true });
+  await context.tracing.start({ screenshots: true, snapshots: true });
+  page = await context.newPage();
+  await checkTouchQuoteSelection(page, { base, sessionId: BRANCH });
+  await context.tracing.stop();
+  await context.close();
+  context = undefined;
+  page = undefined;
+
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
     context = await browser.newContext({ viewport, locale: "en-US" });
     await context.tracing.start({ screenshots: true, snapshots: true });

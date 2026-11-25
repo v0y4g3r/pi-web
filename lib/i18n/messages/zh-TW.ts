@@ -917,6 +917,7 @@ export const zhTWLocale: LocalePlugin = {
     "chat.quoteSelection": "引用",
     "chat.askInSideChat": "在側聊詢問",
     "chat.quoteInSideChat": "引用到側聊",
+    "chat.copyQuote": "複製引用",
     "chat.newQuoteChat": "關於選取文字的側聊",
     "chat.attachFiles": "附加檔案",
     "chat.previewImage": "預覽圖片",

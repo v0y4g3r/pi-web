@@ -71,6 +71,10 @@ Coverage:
 - `/compact` leaves the composer focused and accepts the next draft while its
   POST is pending, on desktop and phone widths. The compaction response is mocked;
   no model is called (`composer-focus.mjs`).
+- In touch Chromium, native-style selection changes without a transcript
+  `pointerup` show and dismiss the quote toolbar, and Ask uses the latest range
+  even if it clears before the tap completes (`quote-selection.mjs`). The
+  browser's native Android menu still needs device testing.
 - A local extension checks dialog keyboard navigation, Esc cancellation,
   collapse/expand draft preservation, countdown display, server-side expiry,
   and that `setEditorText` replaces the composer's draft while `pasteToEditor`
