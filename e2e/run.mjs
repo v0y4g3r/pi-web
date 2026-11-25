@@ -289,7 +289,7 @@ try {
   page = await context.newPage();
   await checkGitCompare(page, { base, fixture: gitCompare });
   await checkFocusedModelShortcut(page, { base, sessionId: BRANCH });
-  await checkAgentSwitcherKeyboard(page, { base, sessionId: BRANCH, childTitle: KEYBOARD_AGENT_TITLE });
+  await checkAgentSwitcherKeyboard(page, { base, sessionId: BRANCH, childId: KEYBOARD_AGENT, childTitle: KEYBOARD_AGENT_TITLE });
   await context.tracing.stop();
   await context.close();
   context = undefined;

@@ -18,7 +18,7 @@ import { BranchNavigator } from "./BranchNavigator";
 import { SystemPromptPanel } from "./SystemPromptPanel";
 import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
 import { AgentMiniStrip } from "./AgentMiniStrip";
-import { AgentSessionPanel, sessionTitle, type AgentSessionPanelControl, type AgentTabLayout } from "./AgentSessionPanel";
+import { AgentSessionPanel, sessionTitle, type AgentSessionPanelControl } from "./AgentSessionPanel";
 import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
 import { SessionChatPanel } from "./SessionChatPanel";
 import { TerminalPanel } from "./TerminalPanel";
@@ -1509,9 +1509,9 @@ export function AppShell() {
     showAgentMemberTab(session);
   };
 
-  const handleOpenMemberTabFromKeyboard = (session: SessionInfo, layout: AgentTabLayout) => {
+  const handleOpenMemberTabFromKeyboard = (session: SessionInfo) => {
     setActiveTopPanel(null);
-    setRightPanelExpanded(layout === "full" && !isMobile);
+    setRightPanelExpanded(false);
     showAgentMemberTab(session);
     requestAnimationFrame(() => focusIfLost(document,
       rightPanelResizer.panelRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null,

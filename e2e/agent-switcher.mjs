@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childTitle }) {
+export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childId, childTitle }) {
   await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
   const switcher = page.getByRole("listbox", { name: "Agents", exact: true });
   const searchButton = page.getByRole("button", { name: "Search conversations", exact: true });
@@ -27,7 +27,7 @@ export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childT
   await page.keyboard.press("ArrowUp");
   await root.and(focused).waitFor();
   await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
+  await page.keyboard.press("Alt+Enter");
 
   const panel = page.locator("#file-panel");
   const tab = panel.getByRole("tab", { name: `Sub-agent ${childTitle}`, exact: true });
@@ -36,25 +36,33 @@ export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childT
   const expand = panel.getByRole("button", { name: "Expand file panel", exact: true });
   await expand.waitFor();
   assert.equal(await expand.getAttribute("aria-pressed"), "false");
-  await switcher.waitFor({ state: "hidden" });
+  await panel.getByText("Sample agent answer", { exact: true }).waitFor();
+  assert.equal(new URL(page.url()).searchParams.get("session"), sessionId);
+  assert.equal(await composer.inputValue(), draft);
 
+  // Alt+Enter opens rather than toggles the tab; an existing tab stays open.
   await page.keyboard.press("Control+a");
   await root.and(focused).waitFor();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Alt+Enter");
-  await panel.getByRole("button", { name: "Restore file panel width", exact: true, pressed: true }).waitFor();
   await activeTab.and(focused).waitFor();
-  await panel.getByText("Sample agent answer", { exact: true }).waitFor();
-  await switcher.waitFor({ state: "hidden" });
+  assert.equal(await tab.count(), 1);
 
-  // The toolbar is inert under the expanded viewer but the shortcut still reaches it.
   await page.keyboard.press("Control+a");
   await root.and(focused).waitFor();
-  await page.keyboard.press("Escape");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await page.waitForURL((url) => url.searchParams.get("session") === childId);
   await switcher.waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "Agents", exact: true }).and(focused).waitFor();
-  assert.equal(await tab.count(), 1, "opening the same subagent reuses its tab");
-  assert.equal(new URL(page.url()).searchParams.get("session"), sessionId);
+  await tab.waitFor({ state: "detached" });
+  await page.getByText("Sample agent answer", { exact: true }).waitFor();
+
+  await page.keyboard.press("Control+a");
+  await child.and(focused).waitFor();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await page.waitForURL((url) => url.searchParams.get("session") === sessionId);
+  await composer.waitFor();
   assert.equal(await composer.inputValue(), draft);
-  console.log("PASS: Ctrl+A, arrows, Enter and Alt+Enter open the selected agent in a split or full-width tab");
+  console.log("PASS: Ctrl+A and arrows navigate Agents; Enter opens the main chat and Alt+Enter opens the side panel");
 }

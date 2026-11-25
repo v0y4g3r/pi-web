@@ -10,8 +10,6 @@ import { DeleteConfirm } from "./SessionTree";
 import { TrashIcon } from "./SidebarIcons";
 import { errorMessage } from "@/lib/errors";
 
-export type AgentTabLayout = "split" | "full";
-
 export interface AgentSessionPanelControl {
   focusRow: () => void;
 }
@@ -26,7 +24,7 @@ interface Props {
   onDismiss: () => void;
   openSubagentTabIds: ReadonlySet<string>;
   onToggleSubagentTab: (session: SessionInfo) => void;
-  onOpenMemberTab: (session: SessionInfo, layout: AgentTabLayout) => void;
+  onOpenMemberTab: (session: SessionInfo) => void;
   /** Forks the main agent into a side chat and opens its tab; answers the refusal to show, or null. */
   onNewSideChat: () => Promise<string | null>;
   /** Deletes a family member and its descendants; answers the failure to show, or null. */
@@ -250,7 +248,7 @@ function AgentRow({
   onSelect: () => void;
   tabShown?: boolean;
   onToggleTab?: () => void;
-  onOpenTab?: (layout: AgentTabLayout) => void;
+  onOpenTab?: () => void;
   onNewSideChat?: () => void;
   newSideChatPending?: boolean;
   onDelete?: () => void;
@@ -279,12 +277,14 @@ function AgentRow({
   // The row's height when Delete was clicked: a usage line makes it taller
   // than 56px, and the confirmation in its place keeps the list still.
   const [confirmHeight, setConfirmHeight] = useState<number>();
-  const openOnEnter = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.key !== "Enter" || event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+  const handleEnter = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "Enter" || event.defaultPrevented) return;
+    const { altKey, ctrlKey, metaKey, shiftKey, repeat, nativeEvent } = event;
+    const blocked = ctrlKey || metaKey || shiftKey || repeat || nativeEvent.isComposing || nativeEvent.keyCode === 229;
+    // Plain Enter uses the button's native click, so it cannot diverge from a mouse pick.
+    if (!blocked && !altKey) return;
     event.preventDefault();
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
-    if (onOpenTab) onOpenTab(event.altKey ? "full" : "split");
-    else onSelect();
+    if (!blocked) onOpenTab?.();
   };
 
   if (confirming && onDeleteConfirm && onDeleteCancel) {
@@ -335,9 +335,9 @@ function AgentRow({
         type="button"
         role="option"
         aria-selected={selected}
-        aria-keyshortcuts={onOpenTab ? "Enter Alt+Enter" : undefined}
+        aria-keyshortcuts={onOpenTab ? "Alt+Enter" : undefined}
         onClick={onSelect}
-        onKeyDown={openOnEnter}
+        onKeyDown={handleEnter}
         className={`bg-transparent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent${selected ? "" : " hover:bg-bg-hover"}`}
         style={{
           flex: 1,
@@ -645,7 +645,7 @@ export function AgentSessionPanel({ controlRef, rootSession, subagents, selected
               onSelect={() => onSelectSession(session)}
               tabShown={openSubagentTabIds.has(session.id)}
               onToggleTab={() => onToggleSubagentTab(session)}
-              onOpenTab={session.id === selectedSessionId ? undefined : (layout) => onOpenMemberTab(session, layout)}
+              onOpenTab={session.id === selectedSessionId ? undefined : () => onOpenMemberTab(session)}
               onDelete={session.transient ? undefined : () => setConfirmDeleteId(session.id)}
               deleteDisabledReason={session.relation?.kind === "subagent" && busySubtrees.has(session.id) ? t("agentSwitcher.deleteSubagentBusy") : undefined}
               confirming={confirmDeleteId === session.id}
