@@ -206,18 +206,21 @@ export async function PATCH(
   }
 }
 
-// DELETE /api/sessions/[id] - the session and the subagent sessions below it (lib/session-delete.ts).
+// DELETE /api/sessions/[id] - the session and its descendants (lib/session-delete.ts).
 export async function DELETE(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id } = await params;
   try {
-    const { missing } = await deleteSessions([id]);
+    const { deleted, missing, running } = await deleteSessions([id]);
     if (missing.length > 0) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
-    return NextResponse.json({ ok: true });
+    if (running.length > 0) {
+      return NextResponse.json({ code: "subagent-active", error: "Wait for this subagent and its child sessions to finish." }, { status: 409 });
+    }
+    return NextResponse.json({ ok: true, deleted });
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }

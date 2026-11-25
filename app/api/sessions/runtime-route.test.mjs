@@ -108,7 +108,7 @@ test("the running poll carries the sidebar state revision and deleting a session
     { params: Promise.resolve({ id: sessionId }) },
   );
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true });
+  assert.deepEqual(await response.json(), { ok: true, deleted: [sessionId] });
   assert.deepEqual(Object.keys(readSessionUiState().sessions), ["other-session"]);
   assert.equal(await revision(), 2);
 });
@@ -184,7 +184,7 @@ test("deleting an unpersisted session shuts down its runtime and invalidates cac
     );
 
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true });
+    assert.deepEqual(await response.json(), { ok: true, deleted: [id] });
     assert.equal(shutdownCalled, true);
     assert.equal(globalThis.__piSessions.has(id), false);
     assert.equal(globalThis.__piSessionPathCache.has(id), false);

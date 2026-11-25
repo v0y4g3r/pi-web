@@ -214,6 +214,8 @@ export const zhCNLocale: LocalePlugin = {
     "agentSwitcher.backToMain": "回到主 Agent",
     "agentSwitcher.lockStrip": "锁定：主 Agent 上也显示这一条",
     "agentSwitcher.unlockStrip": "解锁：只在子 Agent 或侧聊里显示这一条",
+    "agentSwitcher.deleteSubagentSession": "删除 {title} 及其下属会话？",
+    "agentSwitcher.deleteSubagentBusy": "此子 Agent 或其下属会话尚未结束，暂不能删除。",
     "agentSwitcher.status.starting": "正在启动",
     "agentSwitcher.status.queued": "排队中",
     "agentSwitcher.status.running": "运行中",

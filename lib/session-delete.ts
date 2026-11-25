@@ -16,7 +16,7 @@
 import { readdirSync, readFileSync, unlinkSync } from "fs";
 import { dirname, join } from "path";
 import { writeSessionFileAtomicSync } from "./atomic-file";
-import { abortSubagent, getRpcSession, getRpcSessionInfos, getRunningRpcSessionIds } from "./rpc-manager";
+import { abortSubagent, getRpcSession, getRpcSessionInfos, getRunningRpcSessionIds, reserveIdleSessionsForDeletion } from "./rpc-manager";
 import {
   invalidateSessionListCache,
   invalidateSessionManagerCache,
@@ -41,7 +41,7 @@ export interface SessionDeleteResult {
   deleted: string[];
   /** Named ids with neither a file nor a cached path. */
   missing: string[];
-  /** Named ids kept because a session of theirs runs (`keepRunning` only). */
+  /** Named ids kept because they or a descendant are busy. */
   running: string[];
 }
 
@@ -52,9 +52,9 @@ function addChild(childrenByParent: Map<string, string[]>, parentId: string, chi
 }
 
 /**
- * Deletes `ids` and their subagent sessions. With `keepRunning`, a named
- * session is left alone when it or a subagent below it runs: a bulk delete
- * the user confirmed a moment ago must not stop a run that started since.
+ * Deletes `ids` and their descendants. A directly targeted subagent must
+ * be idle, along with its descendants. `keepRunning` also protects running
+ * families in a bulk delete.
  */
 export async function deleteSessions(
   ids: readonly string[],
@@ -82,7 +82,6 @@ export async function deleteSessions(
     parentPathByKey.set(sessionPathKey(filePath), parentSessionPath);
   }
 
-  const targetPathKeys = new Set([...targets.values()].map((path) => sessionPathKey(path)));
   const targetDirs = new Set([...targets.values()].map((path) => dirname(path)));
   // Deleting a session also deletes every persisted or live subagent below it.
   const sessions = mergeSessionLists(
@@ -90,18 +89,26 @@ export async function deleteSessions(
     getRpcSessionInfos({ includeTransient: true }),
   );
   const childrenByParent = new Map<string, string[]>();
+  const subagentIds = new Set<string>();
   for (const session of sessions) {
+    if (session.relation?.kind === "subagent") subagentIds.add(session.id);
     if (session.relation?.kind === "subagent" || session.relation?.kind === "side") {
       addChild(childrenByParent, session.relation.parentSessionId, session.id);
     }
   }
   const sessionPaths = new Map(sessions.map((session) => [session.id, session.path]));
+  // Skip roots and classified targets; an unclassified child can be absent
+  // from the catalogue (for example, a registered file outside its folders).
+  const knownTargetPaths = new Set([...targets].flatMap(([id, path]) => {
+    const key = sessionPathKey(path);
+    return subagentIds.has(id) || !parentPathByKey.get(key) ? [key] : [];
+  }));
   // Include local files even when the global catalogue is stale or incomplete.
   for (const dir of targetDirs) {
     try {
       for (const file of readdirSync(dir).filter((name) => name.endsWith(".jsonl"))) {
         const childPath = join(dir, file);
-        if (targetPathKeys.has(sessionPathKey(childPath))) continue;
+        if (knownTargetPaths.has(sessionPathKey(childPath))) continue;
         try {
           const lines = readFileSync(childPath, "utf8").split("\n");
           const header = JSON.parse(lines[0]) as { type?: string; id?: string };
@@ -111,6 +118,7 @@ export async function deleteSessions(
           });
           const subagent = readSubagentRun(entries, header.id, childPath);
           if (subagent) {
+            subagentIds.add(header.id);
             addChild(childrenByParent, subagent.parentSessionId, header.id);
             sessionPaths.set(header.id, childPath);
             continue;
@@ -129,25 +137,56 @@ export async function deleteSessions(
   // parent: wrappers are shut down in this order.
   const runningIds = options.keepRunning ? new Set(getRunningRpcSessionIds()) : new Set<string>();
   const deletedSessionIds = new Set<string>();
+  const reservedIds = new Set<string>();
+  const releaseReservations: Array<() => void> = [];
   const running: string[] = [];
-  for (const id of targets.keys()) {
-    if (deletedSessionIds.has(id)) continue;
-    const family: string[] = [];
-    const seen = new Set<string>();
-    const visit = (sessionId: string) => {
-      if (seen.has(sessionId) || deletedSessionIds.has(sessionId)) return;
-      seen.add(sessionId);
-      for (const childId of childrenByParent.get(sessionId) ?? []) visit(childId);
-      family.push(sessionId);
-    };
-    visit(id);
-    if (family.some((sessionId) => runningIds.has(sessionId))) {
-      running.push(id);
-      continue;
+  try {
+    for (const id of targets.keys()) {
+      if (deletedSessionIds.has(id)) continue;
+      const family = deletionSubtree(id, childrenByParent, deletedSessionIds);
+      if (family.some((sessionId) => runningIds.has(sessionId))) {
+        running.push(id);
+        continue;
+      }
+      if (subagentIds.has(id)) {
+        const release = reserveIdleSessionsForDeletion(family);
+        if (!release) {
+          running.push(id);
+          continue;
+        }
+        releaseReservations.push(release);
+        for (const sessionId of family) reservedIds.add(sessionId);
+      }
+      for (const sessionId of family) deletedSessionIds.add(sessionId);
     }
-    for (const sessionId of family) deletedSessionIds.add(sessionId);
+    await removeSessionFiles({ deletedSessionIds, reservedIds, targets, sessionPaths, parentPathByKey });
+    return { deleted: [...deletedSessionIds], missing, running };
+  } finally {
+    for (const release of releaseReservations) release();
   }
+}
 
+function deletionSubtree(id: string, childrenByParent: ReadonlyMap<string, string[]>, scheduled: ReadonlySet<string>): string[] {
+  const family: string[] = [];
+  const seen = new Set<string>();
+  const visit = (sessionId: string) => {
+    if (seen.has(sessionId) || scheduled.has(sessionId)) return;
+    seen.add(sessionId);
+    for (const childId of childrenByParent.get(sessionId) ?? []) visit(childId);
+    family.push(sessionId);
+  };
+  visit(id);
+  return family;
+}
+
+async function removeSessionFiles({ deletedSessionIds, reservedIds, targets, sessionPaths, parentPathByKey }: {
+  deletedSessionIds: ReadonlySet<string>;
+  reservedIds: ReadonlySet<string>;
+  targets: ReadonlyMap<string, string>;
+  sessionPaths: ReadonlyMap<string, string>;
+  parentPathByKey: Map<string, string | undefined>;
+}): Promise<void> {
+  if (deletedSessionIds.size === 0) return;
   const deletedPaths = new Map<string, string>();
   for (const deletedId of deletedSessionIds) {
     const sessionPath = targets.get(deletedId) ?? sessionPaths.get(deletedId) ?? getRpcSession(deletedId)?.sessionFile
@@ -239,7 +278,9 @@ export async function deleteSessions(
   }
 
   for (const deletedId of deletedSessionIds) {
-    try { await abortSubagent(deletedId); } catch { /* ordinary session, idle or completed */ }
+    if (!reservedIds.has(deletedId)) {
+      try { await abortSubagent(deletedId); } catch { /* ordinary session, idle or completed */ }
+    }
     await getRpcSession(deletedId)?.shutdown();
   }
   for (const [deletedId, deletedPath] of deletedPaths) {
@@ -258,5 +299,4 @@ export async function deleteSessions(
     console.warn(`[pi-web] could not clear the sidebar state of deleted sessions: ${errorMessage(error)}`);
   }
   invalidateSessionListCache();
-  return { deleted: [...deletedSessionIds], missing, running };
 }

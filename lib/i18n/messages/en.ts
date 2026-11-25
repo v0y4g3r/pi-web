@@ -214,6 +214,8 @@ export const enLocale: LocalePlugin = {
     "agentSwitcher.backToMain": "Back to the main agent",
     "agentSwitcher.lockStrip": "Lock: show this strip on the main agent too",
     "agentSwitcher.unlockStrip": "Unlock: show this strip only in a subagent or side chat",
+    "agentSwitcher.deleteSubagentSession": "Delete {title} and any child sessions?",
+    "agentSwitcher.deleteSubagentBusy": "Wait for this subagent and its child sessions to finish.",
     "agentSwitcher.status.starting": "Starting",
     "agentSwitcher.status.queued": "Queued",
     "agentSwitcher.status.running": "Running",

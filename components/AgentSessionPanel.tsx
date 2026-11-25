@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
-import { countRunningSubagents, sideChatTitle } from "@/lib/session-family";
+import { busySubagentSubtrees, countRunningSubagents, sideChatTitle } from "@/lib/session-family";
 import { MAX_SESSION_STATS_IDS, type SessionUsageSummary } from "@/lib/session-stats";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
@@ -22,8 +22,8 @@ interface Props {
   onToggleSubagentTab: (sessionId: string, label: string, side?: boolean) => void;
   /** Forks the main agent into a side chat and opens its tab; answers the refusal to show, or null. */
   onNewSideChat: () => Promise<string | null>;
-  /** Deletes one side chat and its tab; answers the failure to show, or null. */
-  onDeleteSideChat: (sessionId: string) => Promise<string | null>;
+  /** Deletes a family member and its descendants; answers the failure to show, or null. */
+  onDeleteMember: (sessionId: string) => Promise<string | null>;
 }
 
 const STATS_POLL_MS = 3000;
@@ -228,6 +228,7 @@ function AgentRow({
   onNewSideChat,
   newSideChatPending,
   onDelete,
+  deleteDisabledReason,
   confirming,
   onDeleteConfirm,
   onDeleteCancel,
@@ -244,6 +245,7 @@ function AgentRow({
   onNewSideChat?: () => void;
   newSideChatPending?: boolean;
   onDelete?: () => void;
+  deleteDisabledReason?: string;
   confirming?: boolean;
   onDeleteConfirm?: () => void;
   onDeleteCancel?: () => void;
@@ -292,9 +294,10 @@ function AgentRow({
         }}
       >
         <DeleteConfirm
-          label={t("sidebar.deleteSession", { title: primary })}
+          label={deleteDisabledReason ?? t(relation ? "agentSwitcher.deleteSubagentSession" : "sidebar.deleteSession", { title: primary })}
           deleteLabel={t("sidebar.delete")}
           cancelLabel={t("sidebar.cancel")}
+          disabledReason={deleteDisabledReason}
           onConfirm={onDeleteConfirm}
           onCancel={onDeleteCancel}
         />
@@ -385,7 +388,8 @@ function AgentRow({
       )}
       {onDelete && (
         <RowSideButton
-          title={t("sidebar.delete")}
+          title={deleteDisabledReason ?? t("sidebar.delete")}
+          disabled={Boolean(deleteDisabledReason)}
           danger
           onClick={() => {
             setConfirmHeight(rowRef.current?.offsetHeight);
@@ -430,13 +434,13 @@ function RowSideButton({ title, pressed, danger, disabled, onClick, children }: 
   );
 }
 
-export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentTabIds, onToggleSubagentTab, onNewSideChat, onDeleteSideChat }: Props) {
+export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentTabIds, onToggleSubagentTab, onNewSideChat, onDeleteMember }: Props) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [newSideChatPending, setNewSideChatPending] = useState(false);
   const [newSideChatError, setNewSideChatError] = useState<string | null>(null);
-  const [confirmDeleteSideChatId, setConfirmDeleteSideChatId] = useState<string | null>(null);
-  const [deleteSideChatError, setDeleteSideChatError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const handleNewSideChat = async () => {
     setNewSideChatPending(true);
     setNewSideChatError(null);
@@ -449,17 +453,18 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
     }
   };
   // As the sidebar's: the confirmation goes at once, a failure shows above the rows.
-  const handleDeleteSideChat = async (sessionId: string) => {
-    setConfirmDeleteSideChatId(null);
-    setDeleteSideChatError(null);
+  const handleDeleteMember = async (sessionId: string) => {
+    setConfirmDeleteId(null);
+    setDeleteError(null);
     let error: string | null;
     try {
-      error = await onDeleteSideChat(sessionId);
+      error = await onDeleteMember(sessionId);
     } catch (caught) {
       error = errorMessage(caught);
     }
-    if (error) setDeleteSideChatError(t("sidebar.deleteFailed", { error }));
+    if (error) setDeleteError(t("sidebar.deleteFailed", { error }));
   };
+  const busySubtrees = useMemo(() => busySubagentSubtrees(subagents, runningSessionIds), [subagents, runningSessionIds]);
   const sortedSubagents = useMemo(() => [...subagents].sort((a, b) => {
     const aRunning = runningSessionIds.has(a.id);
     const bRunning = runningSessionIds.has(b.id);
@@ -567,9 +572,9 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
             onNewSideChat={handleNewSideChat}
             newSideChatPending={newSideChatPending}
           />
-          {(newSideChatError || deleteSideChatError) && (
+          {(newSideChatError || deleteError) && (
             <div role="alert" style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", color: "#dc2626", fontSize: 12, overflowWrap: "anywhere" }}>
-              {newSideChatError ?? deleteSideChatError}
+              {newSideChatError ?? deleteError}
             </div>
           )}
           {visibleSubagents.map((session) => (
@@ -590,10 +595,11 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
                 }
                 onToggleSubagentTab(session.id, session.name || relation?.description || relation?.profile || sessionTitle(session));
               }}
-              onDelete={session.relation?.kind === "side" ? () => setConfirmDeleteSideChatId(session.id) : undefined}
-              confirming={confirmDeleteSideChatId === session.id}
-              onDeleteConfirm={() => { void handleDeleteSideChat(session.id); }}
-              onDeleteCancel={() => setConfirmDeleteSideChatId(null)}
+              onDelete={session.transient ? undefined : () => setConfirmDeleteId(session.id)}
+              deleteDisabledReason={session.relation?.kind === "subagent" && busySubtrees.has(session.id) ? t("agentSwitcher.deleteSubagentBusy") : undefined}
+              confirming={confirmDeleteId === session.id}
+              onDeleteConfirm={() => { void handleDeleteMember(session.id); }}
+              onDeleteCancel={() => setConfirmDeleteId(null)}
             />
           ))}
           {subagents.length > 0 && visibleSubagents.length === 0 && (

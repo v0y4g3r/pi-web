@@ -81,7 +81,8 @@ import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib
 import type { FileViewerState } from "@/lib/file-viewer-state";
 import type { FileLinkTarget } from "@/lib/file-links";
 import { PRESET_READ_ONLY, type ToolEntry } from "@/lib/tool-presets";
-import { createSideChat, deleteSideChat } from "@/lib/side-chat-client";
+import { createSideChat } from "@/lib/side-chat-client";
+import { deleteSessionMember } from "@/lib/session-delete-client";
 import { sideChatHit } from "@/lib/session-search-hit";
 import { getAgentStripMembers, getAgentsBadge, getSessionFamily, isHiddenRelation, sideChatTitle } from "@/lib/session-family";
 import { getLastSettingsSection, settingsSectionRequiresProject, type SettingsSection } from "@/lib/settings-navigation";
@@ -1539,6 +1540,15 @@ export function AppShell() {
     if (!replacement && !remaining.length && !fileTabs.length && !agentTabs.length) setRightPanelOpen(false);
   };
 
+  const closeAgentTabs = useCallback((sessionIds: ReadonlySet<string>) => {
+    const remaining = agentTabs.filter((tab) => !sessionIds.has(tab.sessionId));
+    if (remaining.length === agentTabs.length) return;
+    setAgentTabs((tabs) => tabs.filter((tab) => !sessionIds.has(tab.sessionId)));
+    const nextTab = fileTabs.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? lastAgentTabId(remaining) ?? (gitTabOpen ? GIT_TAB_ID : null);
+    setActiveFileTabId((current) => current?.startsWith("agent:") && sessionIds.has(current.slice(6)) ? nextTab : current);
+    if (!nextTab) setRightPanelOpen(false);
+  }, [agentTabs, fileTabs, terminalTabs, gitTabOpen]);
+
   const handleCloseFileTab = useCallback((tabId: string) => {
     if (tabId === GIT_TAB_ID) {
       setGitTabOpen(false);
@@ -1553,13 +1563,7 @@ export function AppShell() {
       return;
     }
     if (tabId.startsWith("agent:")) {
-      const remainingAgents = agentTabs.filter((tab) => `agent:${tab.sessionId}` !== tabId);
-      setAgentTabs(remainingAgents);
-      setActiveFileTabId((cur) => {
-        if (cur !== tabId) return cur;
-        return fileTabs.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? lastAgentTabId(remainingAgents);
-      });
-      if (fileTabs.length === 0 && terminalTabs.length === 0 && remainingAgents.length === 0) setRightPanelOpen(false);
+      closeAgentTabs(new Set([tabId.slice(6)]));
       return;
     }
     setFileTabs((prev) => {
@@ -1572,7 +1576,7 @@ export function AppShell() {
       const remaining = fileTabs.filter((t) => t.id !== tabId);
       return remaining.at(-1)?.id ?? terminalTabs.at(-1)?.id ?? lastAgentTabId(agentTabs) ?? (gitTabOpen ? GIT_TAB_ID : null);
     });
-  }, [fileTabs, terminalTabs, agentTabs, gitTabOpen]);
+  }, [fileTabs, terminalTabs, agentTabs, gitTabOpen, closeAgentTabs]);
 
   // An extension's ctx.shutdown() ended the session's runtime, as pi quits: leave it the
   // way a deleted session is left (the refreshed list shows whether its file remains).
@@ -1581,22 +1585,26 @@ export function AppShell() {
     handleCloseFileTab(`agent:${sessionId}`);
   }, [handleSessionDeleted, handleCloseFileTab]);
 
-  // The Agents switcher's Delete on a side chat: its tab goes with it, and the
-  // main chat showing it goes back to the parent, as the Main agent row does
-  // (`handleSessionDeleted` would leave the family for a fresh composer).
-  const handleDeleteSideChat = useCallback(async (sessionId: string, root: SessionInfo): Promise<string | null> => {
-    const result = await deleteSideChat(sessionId);
-    if (result) return result.error;
-    clearDraft(sessionId);
-    handleCloseFileTab(`agent:${sessionId}`);
-    if (selectedSessionRef.current?.id === sessionId) {
-      handleSelectSession(root);
-      setRefreshKey((key) => key + 1);
-    } else {
-      handleSessionDeleted(sessionId);
-    }
+  // The Agents switcher's Delete goes back to the main agent only if the
+  // latest selection was in the deleted subtree, not if the user navigated away.
+  const applyMemberDeletion = useCallback((deletedIds: readonly string[], root: SessionInfo) => {
+    const deleted = new Set(deletedIds);
+    for (const id of deleted) clearDraft(id);
+    closeAgentTabs(deleted);
+    setSessionCatalog((sessions) => sessions.filter((session) => !deleted.has(session.id)));
+    const current = selectedSessionRef.current;
+    if (current && deleted.has(current.id)) handleSelectSession(root);
+    setRefreshKey((key) => key + 1);
+  }, [closeAgentTabs, handleSelectSession]);
+  const applyMemberDeletionRef = useRef(applyMemberDeletion);
+  applyMemberDeletionRef.current = applyMemberDeletion;
+
+  const handleDeleteMember = useCallback(async (sessionId: string, root: SessionInfo): Promise<string | null> => {
+    const response = await deleteSessionMember(sessionId, translate);
+    if ("error" in response) return response.error;
+    applyMemberDeletionRef.current(response.deleted, root);
     return null;
-  }, [handleCloseFileTab, handleSelectSession, handleSessionDeleted]);
+  }, [translate]);
 
   // One session, one chat: opening a subagent or side chat in the main chat closes its tab.
   const selectedSessionId = selectedSession?.id;
@@ -2797,7 +2805,7 @@ export function AppShell() {
                   openSubagentTabIds={openSubagentTabIds}
                   onToggleSubagentTab={handleToggleSubagentTab}
                   onNewSideChat={() => handleNewSideChat(activeSessionFamily.root.id)}
-                  onDeleteSideChat={(sessionId) => handleDeleteSideChat(sessionId, activeSessionFamily.root)}
+                  onDeleteMember={(sessionId) => handleDeleteMember(sessionId, activeSessionFamily.root)}
                 />
               )}
               {activeTopPanel === "system" && (

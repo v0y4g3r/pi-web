@@ -146,6 +146,25 @@ export function countRunningSubagents(
   return subagents.filter((session) => runningSessionIds.has(session.id)).length;
 }
 
+/** Every active member blocks deletion of itself and the subagent ancestors that would take it along. */
+export function busySubagentSubtrees(
+  members: readonly SessionInfo[],
+  runningIds: ReadonlySet<string>,
+): Set<string> {
+  const parentById = new Map(members.flatMap(({ id, relation }) => isHiddenRelation(relation) ? [[id, relation.parentSessionId]] : []));
+  const busy = new Set<string>();
+  for (const { id, relation } of members) {
+    const status = relation?.kind === "subagent" ? relation.status : undefined;
+    if (!runningIds.has(id) && status !== "starting" && status !== "queued" && status !== "running") continue;
+    let memberId: string | undefined = id;
+    while (memberId !== undefined && parentById.has(memberId) && !busy.has(memberId)) {
+      busy.add(memberId);
+      memberId = parentById.get(memberId);
+    }
+  }
+  return busy;
+}
+
 /** The top bar's Agents badge: how many run while any does, else how many there are. */
 export function getAgentsBadge(
   subagents: readonly SessionInfo[],

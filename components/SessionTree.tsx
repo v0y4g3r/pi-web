@@ -814,17 +814,19 @@ function RenameInput({
   );
 }
 
-/** A row's delete confirmation; also a side chat's in the Agents switcher (AgentSessionPanel). */
+/** A row's delete confirmation, shared by the sidebar and the Agents switcher. */
 export function DeleteConfirm({
   label,
   deleteLabel,
   cancelLabel,
+  disabledReason,
   onConfirm,
   onCancel,
 }: {
   label: string;
   deleteLabel: string;
   cancelLabel: string;
+  disabledReason?: string;
   onConfirm: (event: ReactMouseEvent) => void;
   onCancel: (event: ReactMouseEvent) => void;
 }) {
@@ -840,7 +842,13 @@ export function DeleteConfirm({
   return (
     <>
       <span className="session-tree-confirm-text">{label}</span>
-      <button type="button" className="session-tree-confirm-delete" onClick={onConfirm}>
+      <button
+        type="button"
+        className={disabledReason ? "session-tree-confirm-delete cursor-not-allowed opacity-40" : "session-tree-confirm-delete"}
+        disabled={Boolean(disabledReason)}
+        title={disabledReason}
+        onClick={onConfirm}
+      >
         <TrashIcon size={12} />
         {deleteLabel}
       </button>

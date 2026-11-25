@@ -598,6 +598,10 @@ export class AgentSessionWrapper {
       || this.manualCompactionWork.size > 0 || this.shellRunning);
   }
 
+  hasPendingMutation(): boolean {
+    return this.activeMutatingCommands > 0;
+  }
+
   /**
    * True while an extension's blocking dialog is unanswered: select, confirm,
    * input, editor, or a custom overlay still open. The run is parked on a promise
@@ -1437,6 +1441,7 @@ export class AgentSessionWrapper {
   }
 
   async send(command: Record<string, unknown>): Promise<unknown> {
+    if (isSessionDeleting(this.sessionId)) throw sessionNotFoundError();
     const type = command.type as string;
     // A status read (the chat's reconciliation, every few seconds while it runs) would hide the
     // last command that did something; it never resets the idle timer either.
@@ -2998,6 +3003,7 @@ export class AgentSessionWrapper {
 declare global {
   var __piSessions: Map<string, AgentSessionWrapper> | undefined;
   var __piStartLocks: Map<string, Promise<{ session: AgentSessionWrapper; realSessionId: string }>> | undefined;
+  var __piIdleSessionDeletes: Set<string> | undefined;
   /** Debug panel: the id a `__new__…`/`__recreate__…` start registered its wrapper under, while its lock is held. */
   var __piStartRegisteredIds: Map<string, string> | undefined;
   var __piStartingSessionCwds: Map<string, number> | undefined;
@@ -3092,7 +3098,7 @@ function registerRpcWrapper(wrapper: AgentSessionWrapper): void {
 }
 
 const SUBAGENT_CONTROLLER = createSubagentController({
-  getSession: (sessionId) => getRegistry().get(sessionId),
+  getSession: (sessionId) => isSessionDeleting(sessionId) ? undefined : getRegistry().get(sessionId),
   registerSession: (inner, options) => {
     const wrapper = new AgentSessionWrapper(inner, {
       ...(options?.exactSystemPrompt !== undefined
@@ -3201,6 +3207,29 @@ function trackStartingSession(cwd: string): () => void {
 
 export function getRpcSession(sessionId: string): AgentSessionWrapper | undefined {
   return getRegistry().get(sessionId);
+}
+
+function isSessionDeleting(sessionId: string): boolean {
+  return globalThis.__piIdleSessionDeletes?.has(sessionId) ?? false;
+}
+
+function sessionNotFoundError() {
+  return Object.assign(new Error("Session not found"), { status: 404 });
+}
+
+/** Claim an idle subtree before shutdown yields, so a prompt or resume cannot start while its files still exist. */
+export function reserveIdleSessionsForDeletion(ids: readonly string[]): (() => void) | null {
+  const deleting = globalThis.__piIdleSessionDeletes ??= new Set();
+  const locks = getLocks();
+  for (const id of ids) {
+    const wrapper = getRpcSession(id);
+    // The live run map includes queued runs and MCP startup, with an idle wrapper.
+    // A wrapper retained across hot reload may not expose the mutation check yet.
+    if (deleting.has(id) || locks.has(id) || getLiveSubagentStatus(id) !== undefined
+      || wrapper?.isRunning() || wrapper?.hasPendingMutation?.()) return null;
+  }
+  for (const id of ids) deleting.add(id);
+  return () => { for (const id of ids) deleting.delete(id); };
 }
 
 /**
@@ -3641,6 +3670,7 @@ export async function startRpcSession(
   cwd: string | undefined,
   options: RpcSessionStartOptions = {},
 ): Promise<{ session: AgentSessionWrapper; realSessionId: string }> {
+  if (isSessionDeleting(sessionId)) throw sessionNotFoundError();
   const { initialModel, allowInitialModelFallback, thinkingLevel } = options;
   const requestedToolNames = options.toolNames === undefined
     ? undefined
@@ -3672,7 +3702,7 @@ export async function startRpcSession(
     if (!existsSync(sessionFile)) {
       invalidateSessionPathCache(sessionId);
       invalidateSessionListCache();
-      throw Object.assign(new Error("Session not found"), { status: 404 });
+      throw sessionNotFoundError();
     }
     sessionManager = SessionManager.open(sessionFile, undefined);
   } else {

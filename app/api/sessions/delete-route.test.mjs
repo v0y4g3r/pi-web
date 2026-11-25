@@ -16,6 +16,7 @@ const { DELETE: deleteSessionRoute } = await jiti.import("./[id]/route.ts");
 const { MAX_SESSION_DELETE_IDS } = await jiti.import("../../../lib/session-delete.ts");
 const { PROJECT_DELETE_IDS_PER_REQUEST } = await jiti.import("../../../lib/sidebar-actions.ts");
 const { invalidateSessionListCache, invalidateSessionPathCache } = await jiti.import("../../../lib/session-reader.ts");
+const { startRpcSession } = await jiti.import("../../../lib/rpc-manager.ts");
 const {
   readSessionUiState,
   resetSessionUiStateCacheForTests,
@@ -24,6 +25,12 @@ const {
 
 const JSON_HEADERS = { host: "localhost", "Content-Type": "application/json" };
 const TIME = "2026-10-01T00:00:00.000Z";
+
+function deleteOne(id) {
+  return deleteSessionRoute(new Request(`http://localhost/api/sessions/${id}`, { method: "DELETE" }), {
+    params: Promise.resolve({ id }),
+  });
+}
 
 function post(body, headers = JSON_HEADERS) {
   return deleteSessionsRoute(new Request("http://localhost/api/sessions/delete", {
@@ -69,13 +76,16 @@ async function scratchAgentDir(t) {
   const dir = await mkdtemp(join(tmpdir(), "pi-web-delete-route-"));
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
   const previousRegistry = globalThis.__piSessions;
+  const previousRuns = globalThis.__piSubagentRuns;
   process.env.PI_CODING_AGENT_DIR = dir;
   globalThis.__piSessions = new Map();
+  globalThis.__piSubagentRuns = new Map();
   invalidateSessionListCache();
   resetSessionUiStateCacheForTests();
   const ids = [];
   t.after(async () => {
     globalThis.__piSessions = previousRegistry;
+    globalThis.__piSubagentRuns = previousRuns;
     if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
     for (const id of ids) invalidateSessionPathCache(id);
@@ -158,6 +168,100 @@ test("deletes one side chat alone, and still takes the rest with its parent", as
   assert.equal(family.status, 200);
   assert.equal(existsSync(parent), false);
   assert.equal(existsSync(sideB), false);
+});
+
+test("deleting an idle subagent removes only its subtree, preserving its parent's transcript and checkout", async (t) => {
+  const { dir, sessionsDir, ids } = await scratchAgentDir(t);
+  const cwd = join(dir, "retained-worktree");
+  await mkdir(cwd);
+  const workFile = join(cwd, "work.txt");
+  await writeFile(workFile, "keep the work");
+  const parent = await writeSession(sessionsDir, "main", { id: "main", cwd });
+  const child = await writeSession(sessionsDir, "child", {
+    id: "child", cwd, parentSession: parent, subagentOf: { id: "main", path: parent },
+  });
+  const grandchild = await writeSession(sessionsDir, "grandchild", {
+    id: "grandchild", cwd, parentSession: child, subagentOf: { id: "child", path: child },
+  });
+  const sibling = await writeSession(sessionsDir, "sibling", {
+    id: "sibling", cwd, parentSession: parent, subagentOf: { id: "main", path: parent },
+  });
+  ids.push("main", "child", "grandchild", "sibling");
+  const parentTranscript = readFileSync(parent, "utf8");
+  globalThis.__piSessions.set("main", { sessionId: "main", isRunning: () => true });
+
+  const response = await deleteOne("child");
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, deleted: ["grandchild", "child"] });
+  assert.equal(existsSync(child) || existsSync(grandchild), false);
+  assert.equal(readFileSync(parent, "utf8"), parentTranscript);
+  assert.equal(existsSync(sibling), true);
+  assert.equal(readFileSync(workFile, "utf8"), "keep the work");
+});
+
+for (const active of ["running child", "queued grandchild"]) {
+  test(`standalone subagent deletion refuses a ${active} without removing any sessions`, async (t) => {
+    const { sessionsDir, ids } = await scratchAgentDir(t);
+    const cwd = "/work/alpha";
+    const parent = await writeSession(sessionsDir, "main", { id: "main", cwd });
+    const child = await writeSession(sessionsDir, "child", {
+      id: "child", cwd, parentSession: parent, subagentOf: { id: "main", path: parent },
+    });
+    const grandchild = await writeSession(sessionsDir, "grandchild", {
+      id: "grandchild", cwd, parentSession: child, subagentOf: { id: "child", path: child },
+    });
+    ids.push("main", "child", "grandchild");
+    if (active === "running child") {
+      globalThis.__piSessions.set("child", {
+        sessionId: "child", isRunning: () => true, shutdown: () => assert.fail("must not shut down a running child"),
+      });
+    } else {
+      globalThis.__piSubagentRuns.set("grandchild", {
+        run: { sessionId: "grandchild", parentSessionId: "child", status: "queued" },
+        cancelQueued: () => assert.fail("must not cancel a queued grandchild"),
+      });
+    }
+
+    const response = await deleteOne("child");
+
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).code, "subagent-active");
+    for (const path of [parent, child, grandchild]) assert.equal(existsSync(path), true, path);
+  });
+}
+
+test("a subagent cannot reopen while its deletion waits for shutdown", { timeout: 5000 }, async (t) => {
+  const { sessionsDir, ids } = await scratchAgentDir(t);
+  const cwd = "/work/alpha";
+  const parent = await writeSession(sessionsDir, "main", { id: "main", cwd });
+  const child = await writeSession(sessionsDir, "child", {
+    id: "child", cwd, parentSession: parent, subagentOf: { id: "main", path: parent },
+  });
+  ids.push("main", "child");
+  const closing = Promise.withResolvers();
+  const allowShutdown = Promise.withResolvers();
+  globalThis.__piSessions.set("child", {
+    sessionId: "child",
+    isAlive: () => true,
+    isRunning: () => false,
+    async shutdown() {
+      closing.resolve();
+      await allowShutdown.promise;
+      globalThis.__piSessions.delete("child");
+    },
+  });
+
+  const deleted = deleteOne("child");
+  try {
+    await Promise.race([closing.promise, deleted.then((response) => assert.fail(`Delete returned ${response.status} before shutdown`))]);
+    assert.equal(existsSync(child), true, "the JSONL still exists during shutdown");
+    await assert.rejects(startRpcSession("child", child, undefined), { status: 404 });
+  } finally {
+    allowShutdown.resolve();
+    assert.equal((await deleted).status, 200);
+  }
+  assert.equal(existsSync(child), false);
 });
 
 test("what stays is re-pointed at its nearest ancestor left, or loses a parent none of whose ancestors stay", async (t) => {

@@ -96,25 +96,47 @@ test("a delete completing while the user is still on it falls back to the empty 
   assert.equal(state.routerReplaced, `?cwd=${encodeURIComponent("/project-a")}`);
 });
 
-test("a side chat's stored draft goes only once its delete succeeded", async () => {
-  const start = source.indexOf("  const handleDeleteSideChat = useCallback");
-  const end = source.indexOf("\n  }, [", start);
-  assert.notEqual(start, -1, "handleDeleteSideChat callback not found");
-  for (const refusal of [null, { error: "HTTP 500" }]) {
+test("a successful member deletion clears the subtree and returns to the main agent only from a deleted session", async () => {
+  const tabsStart = source.indexOf("  const closeAgentTabs = useCallback");
+  const tabsEnd = source.indexOf("  const handleCloseFileTab = useCallback", tabsStart);
+  const start = source.indexOf("  const applyMemberDeletion = useCallback");
+  const end = source.indexOf("  // One session, one chat:", start);
+  assert.ok(tabsStart !== -1 && tabsEnd > tabsStart && start !== -1 && end > start);
+  for (const [response, active, expectedSelection] of [
+    [{ deleted: ["child", "nested"] }, "nested", "main"],
+    [{ deleted: ["child", "nested"] }, "sibling", "sibling"],
+    [{ error: "Wait for the subagent" }, "nested", "nested"],
+  ]) {
     const cleared = [];
+    let tabs = ["child", "nested", "sibling"].map((sessionId) => ({ sessionId }));
+    let catalog = ["main", ...tabs.map((tab) => tab.sessionId)].map((id) => ({ id }));
+    let activeTab = "agent:nested";
+    const selection = { current: { id: active } };
     const context = vm.createContext({
       useCallback: (callback) => callback,
-      deleteSideChat: async () => refusal,
+      useRef: (current) => ({ current }),
+      deleteSessionMember: async () => response,
+      translate: (key) => key,
       clearDraft: (id) => cleared.push(id),
-      handleCloseFileTab() {},
-      selectedSessionRef: { current: null },
-      handleSelectSession() {},
+      agentTabs: tabs,
+      fileTabs: [],
+      terminalTabs: [],
+      gitTabOpen: false,
+      lastAgentTabId: (tabs) => `agent:${tabs.at(-1).sessionId}`,
+      setAgentTabs: (update) => { tabs = update(tabs); },
+      setActiveFileTabId: (update) => { activeTab = update(activeTab); },
+      setRightPanelOpen() {},
+      selectedSessionRef: selection,
+      handleSelectSession: (session) => { selection.current = session; },
+      setSessionCatalog: (update) => { catalog = update(catalog); },
       setRefreshKey() {},
-      handleSessionDeleted() {},
     });
-    const handleDeleteSideChat = vm.runInContext(stripTypeScriptTypes(`${source.slice(start, end)}\n  }, []);\nhandleDeleteSideChat`), context);
-    const error = await handleDeleteSideChat("side-chat", { id: "main" });
-    assert.equal(error, refusal?.error ?? null);
-    assert.deepEqual(cleared, refusal ? [] : ["side-chat"]);
+    const handleDeleteMember = vm.runInContext(stripTypeScriptTypes(`${source.slice(tabsStart, tabsEnd)}\n${source.slice(start, end)}\nhandleDeleteMember`), context);
+    assert.equal(await handleDeleteMember("child", { id: "main" }), response.error ?? null);
+    assert.deepEqual(cleared, response.deleted ?? []);
+    assert.deepEqual(tabs.map(({ sessionId }) => sessionId), response.error ? ["child", "nested", "sibling"] : ["sibling"]);
+    assert.equal(activeTab, response.error ? "agent:nested" : "agent:sibling");
+    assert.deepEqual(catalog.map(({ id }) => id), ["main", ...tabs.map(({ sessionId }) => sessionId)]);
+    assert.equal(selection.current.id, expectedSelection);
   }
 });
