@@ -178,6 +178,8 @@ export const enLocale: LocalePlugin = {
     "sideChat.new": "New side chat",
     "agentSwitcher.openInMainChat": "Open in the main chat",
   "agentSwitcher.markRead": "Mark {title} as read",
+  "agentSwitcher.renameMember": "Rename {title}",
+  "agentSwitcher.renameFailed": "Couldn’t rename: {error}",
     "sideChat.title": "Side chat",
     "sideChat.tabLabel": "Side chat",
     "sideChat.openTab": "Open side chat in side panel",

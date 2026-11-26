@@ -178,6 +178,8 @@ export const zhTWLocale: LocalePlugin = {
     "sideChat.new": "新增側聊",
     "agentSwitcher.openInMainChat": "已在主聊天開啟",
   "agentSwitcher.markRead": "將「{title}」標為已讀",
+  "agentSwitcher.renameMember": "重新命名「{title}」",
+  "agentSwitcher.renameFailed": "無法重新命名：{error}",
     "sideChat.title": "側聊",
     "sideChat.tabLabel": "側聊",
     "sideChat.openTab": "在側面板中開啟側聊",

@@ -5,10 +5,11 @@ import { useI18n } from "@/hooks/useI18n";
 import { busySubagentSubtrees, countRunningSubagents, sideChatTitle } from "@/lib/session-family";
 import { MAX_SESSION_STATS_IDS, type SessionUsageSummary } from "@/lib/session-stats";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
+import { focusIfLost } from "@/lib/stacked-dialog";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
 import type { UnreadSessionIds } from "@/lib/unread-markers";
 import { DeleteConfirm } from "./SessionTree";
-import { SessionUnreadDot, TrashIcon } from "./SidebarIcons";
+import { PencilIcon, SessionUnreadDot, TrashIcon } from "./SidebarIcons";
 import { errorMessage } from "@/lib/errors";
 
 export interface AgentSessionPanelControl {
@@ -30,6 +31,7 @@ interface Props {
   onOpenMemberTab: (session: SessionInfo) => void;
   /** Forks the main agent into a side chat and opens its tab; answers the refusal to show, or null. */
   onNewSideChat: () => Promise<string | null>;
+  onRenameMember: (sessionId: string, name: string) => Promise<void>;
   /** Deletes a family member and its descendants; answers the failure to show, or null. */
   onDeleteMember: (sessionId: string) => Promise<string | null>;
 }
@@ -223,6 +225,82 @@ export function StatusIcon({ status }: { status: SubagentSessionStatus }) {
   );
 }
 
+function AgentRenameForm({ initialName, minHeight, onSave, onClose }: {
+  initialName: string;
+  minHeight: number;
+  onSave: (name: string) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const originalName = useRef(initialName);
+  const [name, setName] = useState(initialName);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const trimmedName = name.trim();
+  const canSave = Boolean(trimmedName && trimmedName !== originalName.current.trim() && !saving);
+
+  useLayoutEffect(() => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, []);
+
+  const save = async () => {
+    if (!canSave) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave(trimmedName);
+      onClose();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="flex flex-col justify-center gap-1 border-b border-border px-3 py-2"
+      style={{ minHeight }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || isImeKey(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!saving) onClose();
+      }}
+    >
+      <div className="flex items-center gap-2">
+        <input
+          ref={inputRef}
+          className="session-tree-rename"
+          style={{ height: 32 }}
+          aria-label={t("session.name")}
+          readOnly={saving}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" || isImeKey(event)) return;
+            event.preventDefault();
+            if (!event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) void save();
+          }}
+        />
+        <button type="button" className="session-tree-confirm-cancel disabled:opacity-50" style={{ height: 32 }} disabled={!canSave} onClick={() => void save()}>
+          {t(saving ? "i18n.saving" : "i18n.save")}
+        </button>
+        <button type="button" className="session-tree-confirm-cancel disabled:opacity-50" style={{ height: 32 }} disabled={saving} onClick={onClose}>
+          {t("sidebar.cancel")}
+        </button>
+      </div>
+      {error && <div role="alert" className="text-xs text-[#dc2626] [overflow-wrap:anywhere]">{t("agentSwitcher.renameFailed", { error })}</div>}
+    </div>
+  );
+}
+
+function isImeKey(event: KeyboardEvent): boolean {
+  return event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+}
+
 function AgentRow({
   session,
   main,
@@ -238,6 +316,7 @@ function AgentRow({
   onOpenTab,
   onNewSideChat,
   newSideChatPending,
+  rename,
   onDelete,
   deleteDisabledReason,
   confirming,
@@ -258,6 +337,7 @@ function AgentRow({
   onOpenTab?: () => void;
   onNewSideChat?: () => void;
   newSideChatPending?: boolean;
+  rename?: { editing: boolean; onStart: () => void; onSave: (name: string) => Promise<void>; onClose: () => void };
   onDelete?: () => void;
   deleteDisabledReason?: string;
   confirming?: boolean;
@@ -284,18 +364,30 @@ function AgentRow({
   ].filter(Boolean).join(" · ");
   const rowRef = useRef<HTMLDivElement>(null);
   const selectRef = useRef<HTMLButtonElement>(null);
-  // The row's height when Delete was clicked: a usage line makes it taller
-  // than 56px, and the confirmation in its place keeps the list still.
-  const [confirmHeight, setConfirmHeight] = useState<number>();
+  const renameRef = useRef<HTMLButtonElement>(null);
+  // A usage line can make a row taller than 56px; keep the list still when an action replaces it.
+  const [actionHeight, setActionHeight] = useState<number>();
   const handleEnter = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.key !== "Enter" || event.defaultPrevented) return;
-    const { altKey, ctrlKey, metaKey, shiftKey, repeat, nativeEvent } = event;
-    const blocked = ctrlKey || metaKey || shiftKey || repeat || nativeEvent.isComposing || nativeEvent.keyCode === 229;
+    const { altKey, ctrlKey, metaKey, shiftKey, repeat } = event;
+    const blocked = ctrlKey || metaKey || shiftKey || repeat || isImeKey(event);
     // Plain Enter uses the button's native click, so it cannot diverge from a mouse pick.
     if (!blocked && !altKey) return;
     event.preventDefault();
     if (!blocked) onOpenTab?.();
   };
+
+  if (rename?.editing) {
+    return <AgentRenameForm
+      initialName={primary}
+      minHeight={actionHeight ?? 56}
+      onSave={rename.onSave}
+      onClose={() => {
+        rename.onClose();
+        requestAnimationFrame(() => focusIfLost(document, renameRef.current));
+      }}
+    />;
+  }
 
   if (confirming && onDeleteConfirm && onDeleteCancel) {
     return (
@@ -305,7 +397,7 @@ function AgentRow({
           display: "flex",
           alignItems: "center",
           gap: 5,
-          height: confirmHeight,
+          height: actionHeight,
           minHeight: 56,
           padding: "7px 12px",
           borderBottom: "1px solid var(--border)",
@@ -433,13 +525,25 @@ function AgentRow({
           </svg>
         </RowSideButton>
       )}
+      {rename && (
+        <RowSideButton
+          ref={renameRef}
+          title={t("agentSwitcher.renameMember", { title: primary })}
+          onClick={() => {
+            setActionHeight(rowRef.current?.offsetHeight);
+            rename.onStart();
+          }}
+        >
+          <PencilIcon size={14} />
+        </RowSideButton>
+      )}
       {onDelete && (
         <RowSideButton
           title={deleteDisabledReason ?? t("sidebar.delete")}
           disabled={Boolean(deleteDisabledReason)}
           danger
           onClick={() => {
-            setConfirmHeight(rowRef.current?.offsetHeight);
+            setActionHeight(rowRef.current?.offsetHeight);
             onDelete();
           }}
         >
@@ -450,7 +554,8 @@ function AgentRow({
   );
 }
 
-function RowSideButton({ title, pressed, danger, disabled, onClick, children }: {
+function RowSideButton({ ref, title, pressed, danger, disabled, onClick, children }: {
+  ref?: Ref<HTMLButtonElement>;
   title: string;
   pressed?: boolean;
   danger?: boolean;
@@ -467,6 +572,7 @@ function RowSideButton({ title, pressed, danger, disabled, onClick, children }: 
         : "cursor-pointer text-text-muted hover:bg-bg-hover hover:text-text";
   return (
     <button
+      ref={ref}
       type="button"
       onClick={onClick}
       title={title}
@@ -498,7 +604,7 @@ function focusAgentRowOnArrow(event: KeyboardEvent<HTMLDivElement>) {
   rows[next]?.focus();
 }
 
-export function AgentSessionPanel({ controlRef, rootSession, subagents, selectedSessionId, runningSessionIds, unreadSessions, onMarkMemberRead, onSelectSession, onDismiss, openSubagentTabIds, onToggleSubagentTab, onOpenMemberTab, onNewSideChat, onDeleteMember }: Props) {
+export function AgentSessionPanel({ controlRef, rootSession, subagents, selectedSessionId, runningSessionIds, unreadSessions, onMarkMemberRead, onSelectSession, onDismiss, openSubagentTabIds, onToggleSubagentTab, onOpenMemberTab, onNewSideChat, onRenameMember, onDeleteMember }: Props) {
   const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement>(null);
   const focusRow = useCallback(() => {
@@ -514,7 +620,8 @@ export function AgentSessionPanel({ controlRef, rootSession, subagents, selected
   const [query, setQuery] = useState("");
   const [newSideChatPending, setNewSideChatPending] = useState(false);
   const [newSideChatError, setNewSideChatError] = useState<string | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [memberAction, setMemberAction] = useState<{ kind: "rename" | "delete"; id: string } | null>(null);
+  const closeMemberAction = () => setMemberAction((current) => current === memberAction ? null : current);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const handleNewSideChat = async () => {
     setNewSideChatPending(true);
@@ -529,7 +636,7 @@ export function AgentSessionPanel({ controlRef, rootSession, subagents, selected
   };
   // As the sidebar's: the confirmation goes at once, a failure shows above the rows.
   const handleDeleteMember = async (sessionId: string) => {
-    setConfirmDeleteId(null);
+    setMemberAction(null);
     setDeleteError(null);
     let error: string | null;
     try {
@@ -587,7 +694,7 @@ export function AgentSessionPanel({ controlRef, rootSession, subagents, selected
       role="listbox"
       aria-label={t("agentSwitcher.title")}
       onKeyDown={(event) => {
-        if (event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+        if (event.defaultPrevented || isImeKey(event)) return;
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
@@ -677,11 +784,17 @@ export function AgentSessionPanel({ controlRef, rootSession, subagents, selected
               tabShown={openSubagentTabIds.has(session.id)}
               onToggleTab={() => onToggleSubagentTab(session)}
               onOpenTab={session.id === selectedSessionId ? undefined : () => onOpenMemberTab(session)}
-              onDelete={session.transient ? undefined : () => setConfirmDeleteId(session.id)}
+              rename={session.transient ? undefined : {
+                editing: memberAction?.kind === "rename" && memberAction.id === session.id,
+                onStart: () => setMemberAction({ kind: "rename", id: session.id }),
+                onSave: (name) => onRenameMember(session.id, name),
+                onClose: closeMemberAction,
+              }}
+              onDelete={session.transient ? undefined : () => setMemberAction({ kind: "delete", id: session.id })}
               deleteDisabledReason={session.relation?.kind === "subagent" && busySubtrees.has(session.id) ? t("agentSwitcher.deleteSubagentBusy") : undefined}
-              confirming={confirmDeleteId === session.id}
+              confirming={memberAction?.kind === "delete" && memberAction.id === session.id}
               onDeleteConfirm={() => { void handleDeleteMember(session.id); }}
-              onDeleteCancel={() => setConfirmDeleteId(null)}
+              onDeleteCancel={closeMemberAction}
             />
           ))}
           {subagents.length > 0 && visibleSubagents.length === 0 && (

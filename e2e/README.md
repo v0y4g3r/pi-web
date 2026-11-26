@@ -84,6 +84,10 @@ Coverage:
   opens the selected session in the main chat like a click, and Alt+Enter opens
   or focuses its split tab while leaving the main session and draft intact.
   Ctrl+A still selects the draft text.
+- A row's Rename action persists the side chat or subagent's title without
+  navigating. Escape cancels, failed saves keep the typed name, and an open
+  tab changes its label without losing the draft. The wider list stays within
+  the viewport on a phone.
 - A side chat or subagent can move from its tab to the main chat via the
   panel toolbar. Its draft stays with it, the duplicate tab closes, and
   other tabs remain open when leaving desktop full-screen mode.

@@ -83,6 +83,74 @@ export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childI
   console.log("PASS: Agents keyboard navigation and sidebar return to the last main-chat member");
 }
 
+export async function checkAgentMemberRename(page, { base, parentId, memberId, memberTitle, touch = false }) {
+  const parent = `${base}/?session=${parentId}`;
+  const memberApi = `/api/sessions/${memberId}`;
+  const savedTitle = `${memberTitle} (renamed)`;
+  const composer = page.locator("textarea.chat-input-textarea").first();
+  const agents = page.getByRole("listbox", { name: "Agents", exact: true });
+  const rename = agents.getByRole("button", { name: `Rename ${memberTitle}`, exact: true });
+  const renamed = agents.getByRole("button", { name: `Rename ${savedTitle}`, exact: true });
+  const input = agents.getByRole("textbox", { name: "Name", exact: true });
+  const memberRow = agents.getByRole("option").filter({ hasText: memberTitle });
+  const filePanel = page.locator("#file-panel");
+  const activeTab = filePanel.getByRole("tab", { selected: true });
+  const tabComposer = filePanel.locator("textarea.chat-input-textarea");
+  const draft = "Keep the open chat draft";
+  const readName = async () => (await (await page.request.get(`${base}${memberApi}`)).json()).info.name;
+
+  await page.goto(parent, { waitUntil: "domcontentloaded" });
+  await composer.press("Control+s");
+  await rename.waitFor();
+  const bounds = await agents.boundingBox();
+  assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width + 1);
+  if (!touch) {
+    assert.equal(Math.round(bounds.width), 480, "the desktop panel leaves room for the pencil button");
+    await memberRow.press("Alt+Enter");
+    await activeTab.getByText(memberTitle, { exact: true }).waitFor();
+    await tabComposer.fill(draft);
+    await composer.press("Control+s");
+    await rename.press("Enter");
+    await input.fill("Discard this change");
+    await input.press("Escape");
+    await rename.and(page.locator(":focus")).waitFor();
+    assert.notEqual(await readName(), "Discard this change");
+
+    await rename.press("Enter");
+    const refusal = "Fixture refused this rename";
+    await page.route(`**${memberApi}`, (route) => route.request().method() === "PATCH"
+      ? route.fulfill({ status: 409, json: { error: refusal } })
+      : route.continue());
+    try {
+      await input.fill(savedTitle);
+      await input.press("Enter");
+      await agents.getByRole("alert").filter({ hasText: refusal }).waitFor();
+      assert.equal(await input.inputValue(), savedTitle, "a failed save does not lose the draft name");
+      await activeTab.getByText(memberTitle, { exact: true }).waitFor();
+    } finally {
+      await page.unroute(`**${memberApi}`);
+    }
+  } else {
+    await rename.tap();
+    assert.equal(await input.inputValue(), memberTitle);
+  }
+
+  await input.fill(`  ${savedTitle}  `);
+  if (touch) await agents.getByRole("button", { name: "Save", exact: true }).tap();
+  else await input.press("Enter");
+  await renamed.waitFor();
+  assert.equal(await readName(), savedTitle);
+  assert.equal(new URL(page.url()).searchParams.get("session"), parentId);
+  if (!touch) {
+    await activeTab.getByText(savedTitle, { exact: true }).waitFor();
+    assert.equal(await tabComposer.inputValue(), draft);
+  }
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await composer.press("Control+s");
+  await renamed.waitFor();
+  console.log(`PASS: Agents renames ${touch ? "a side chat on touch" : "a subagent and its open tab"} without navigating`);
+}
+
 export async function checkOpenAgentTabInMain(page, { base, parentId, memberId, memberTitle, message, filePath }) {
   const mobile = page.viewportSize().width <= 640;
   await page.goto(`${base}/?session=${parentId}`, { waitUntil: "domcontentloaded" });

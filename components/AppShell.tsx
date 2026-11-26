@@ -103,7 +103,7 @@ type AutoNameStatus =
 
 // app/globals.css: 36px, 44px on a phone or touch screen.
 const TOP_BAR_ICON_BUTTON_SIZE = "var(--top-bar-height)";
-const AGENT_PANEL_WIDTH = 420;
+const AGENT_PANEL_WIDTH = 480;
 // One Git history tab, following the project (cwd) the page shows.
 const GIT_TAB_ID = "git:history";
 // pi's built-in tools that never change a file; any other tool may (#1144).
@@ -662,8 +662,10 @@ export function AppShell() {
       closing: Boolean(tab.closing),
     })),
     ...agentTabs.map((tab) => {
-      const session = tab.side ? sessionCatalog.find((item) => item.id === tab.sessionId) : undefined;
-      const label = session ? sideChatTitle(session, translate("agentSwitcher.sideChat"), activeSessionFamily?.subagents ?? []) : tab.label;
+      const session = sessionCatalog.find((item) => item.id === tab.sessionId);
+      const label = tab.side && session
+        ? sideChatTitle(session, translate("agentSwitcher.sideChat"), activeSessionFamily?.subagents ?? [])
+        : session?.name || tab.label;
       return {
         id: `agent:${tab.sessionId}`,
         label,
@@ -1681,6 +1683,20 @@ export function AppShell() {
     handleSessionDeleted(sessionId);
     handleCloseFileTab(`agent:${sessionId}`);
   }, [handleSessionDeleted, handleCloseFileTab]);
+
+  const handleRenameMember = async (sessionId: string, name: string) => {
+    const response = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const confirmation = await readJsonOrThrow<{ ok?: boolean }>(response);
+    if (confirmation?.ok !== true) throw new Error(`HTTP ${response.status}`);
+    const renamed = (session: SessionInfo) => session.id === sessionId ? { ...session, name } : session;
+    setSessionCatalog((sessions) => sessions.map(renamed));
+    setSelectedSession((current) => current && renamed(current));
+    setRefreshKey((key) => key + 1);
+  };
 
   // The Agents switcher's Delete goes back to the main agent only if the
   // latest selection was in the deleted subtree, not if the user navigated away.
@@ -2926,6 +2942,7 @@ export function AppShell() {
                   onToggleSubagentTab={handleToggleSubagentTab}
                   onOpenMemberTab={handleOpenMemberTabFromKeyboard}
                   onNewSideChat={() => handleNewSideChat(activeSessionFamily.root.id)}
+                  onRenameMember={handleRenameMember}
                   onDeleteMember={(sessionId) => deleteMemberWithWorktreeChoice(sessionId, activeSessionFamily.root)}
                 />
               )}

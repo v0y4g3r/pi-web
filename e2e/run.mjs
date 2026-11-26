@@ -13,7 +13,7 @@ import { checkFilePanel, checkLargeHtmlStorage, filePanelFixture, largeStorageFi
 import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkComposerFocus } from "./composer-focus.mjs";
-import { checkAgentSwitcherKeyboard, checkOpenAgentTabInMain } from "./agent-switcher.mjs";
+import { checkAgentMemberRename, checkAgentSwitcherKeyboard, checkOpenAgentTabInMain } from "./agent-switcher.mjs";
 import { checkSideChatUnread, seedSideChatUnread } from "./side-chat-unread.mjs";
 import { checkSubagentUnread, seedSubagentUnread } from "./subagent-unread.mjs";
 import { checkTouchQuoteSelection } from "./quote-selection.mjs";
@@ -316,6 +316,12 @@ try {
     base, parentId: sideChatUnread.parentId, memberId: sideChatUnread.sideId,
     memberTitle: "Background side chat", message: "Side chat question",
   });
+  const { session: renameSide } = await post(`/api/sessions/${RICH}/fork`, { side: true, name: "Side chat to rename" });
+  try {
+    await checkAgentMemberRename(page, { base, parentId: RICH, memberId: renameSide.id, memberTitle: renameSide.name, touch: true });
+  } finally {
+    await deleteSession(renameSide.id);
+  }
   await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Agents", exact: true }).click();
   const sideFork = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${RICH}/fork`);
@@ -345,6 +351,7 @@ try {
     base, parentId: BRANCH, memberId: KEYBOARD_AGENT,
     memberTitle: KEYBOARD_AGENT_TITLE, message: "Sample agent answer", filePath: previewFile,
   });
+  await checkAgentMemberRename(page, { base, parentId: BRANCH, memberId: KEYBOARD_AGENT, memberTitle: KEYBOARD_AGENT_TITLE });
   await checkSubagentUnread(page, { base, fixture: subagentUnread });
   await checkSideChatUnread(page, { base, fixture: sideChatUnread });
   await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
