@@ -73,6 +73,9 @@ Coverage:
   opens the selected session in the main chat like a click, and Alt+Enter opens
   or focuses its split tab while leaving the main session and draft intact.
   Ctrl+A still selects the draft text.
+- A side chat or subagent can move from its tab to the main chat via the
+  panel toolbar. Its draft stays with it, the duplicate tab closes, and
+  other tabs remain open when leaving desktop full-screen mode.
 - Agents shows unread blue and red dots on the individual rows for new
   subagent results. The sidebar gives red priority, even beside the running
   indicator. The parent doesn't clear its children's marks. Clicking a blue

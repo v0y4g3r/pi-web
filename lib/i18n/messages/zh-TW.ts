@@ -173,6 +173,7 @@ export const zhTWLocale: LocalePlugin = {
     "sessionPanel.loading": "正在載入…",
     "sessionPanel.missing": "此工作階段已不存在。",
     "sessionPanel.error": "無法載入此工作階段。",
+  "sessionPanel.openInMainChat": "在主聊天中開啟",
     "sideChat.divider": "側聊從這裡開始",
     "sideChat.new": "新增側聊",
     "agentSwitcher.openInMainChat": "已在主聊天開啟",

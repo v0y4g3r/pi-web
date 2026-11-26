@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { basename } from "node:path";
+import { showSidebarFiles } from "./sidebar.mjs";
 
 export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childId, childTitle, otherSessionId }) {
   await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
@@ -79,4 +81,54 @@ export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childI
   await composer.waitFor();
   assert.equal(await composer.inputValue(), draft);
   console.log("PASS: Agents keyboard navigation and sidebar return to the last main-chat member");
+}
+
+export async function checkOpenAgentTabInMain(page, { base, parentId, memberId, memberTitle, message, filePath }) {
+  const mobile = page.viewportSize().width <= 640;
+  await page.goto(`${base}/?session=${parentId}`, { waitUntil: "domcontentloaded" });
+  const panel = page.locator("#file-panel");
+  const openInMain = panel.getByRole("button", { name: "Open in main chat", exact: true });
+  const composer = page.locator("textarea.chat-input-textarea").first();
+  const parentDraft = "Draft in the parent";
+  const memberDraft = "Draft in the side panel";
+  await composer.fill(parentDraft);
+  const fileTab = filePath ? panel.getByRole("tab", { name: basename(filePath), exact: true }) : null;
+  if (fileTab) {
+    await showSidebarFiles(page);
+    await page.getByTitle(filePath.replace(/\\/g, "/"), { exact: true }).click();
+    await fileTab.waitFor();
+    assert.equal(await openInMain.count(), 0, "a file tab has no chat action");
+  }
+  await composer.press("Control+s");
+  const agents = page.getByRole("listbox", { name: "Agents", exact: true });
+  await agents.getByRole("option").filter({ hasText: memberTitle }).press("Alt+Enter");
+  const memberTab = panel.getByRole("tab", { includeHidden: true }).filter({ hasText: memberTitle });
+  await memberTab.and(panel.getByRole("tab", { selected: true })).waitFor();
+  await panel.getByText(message, { exact: true }).waitFor();
+  await panel.locator("textarea.chat-input-textarea").fill(memberDraft);
+  if (mobile) {
+    await openInMain.tap();
+  } else {
+    await panel.getByRole("button", { name: "Expand file panel", exact: true }).click();
+    await panel.getByRole("button", { name: "Restore file panel width", exact: true }).waitFor();
+    await openInMain.press("Enter");
+  }
+
+  await page.waitForURL((url) => url.searchParams.get("session") === memberId);
+  await memberTab.waitFor({ state: "detached" });
+  await page.getByText(message, { exact: true }).waitFor();
+  assert.equal(await composer.inputValue(), memberDraft, "the selected session keeps its draft");
+  if (fileTab) {
+    await fileTab.and(panel.getByRole("tab", { selected: true })).waitFor();
+    await panel.getByRole("button", { name: "Expand file panel", exact: true }).waitFor();
+  } else {
+    await panel.waitFor({ state: "hidden" });
+  }
+  await composer.fill("");
+  await page.getByRole("button", { name: "Main agent", exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get("session") === parentId);
+  await composer.waitFor();
+  assert.equal(await composer.inputValue(), parentDraft, "returning to the parent keeps its own draft");
+  await composer.fill("");
+  console.log(`PASS: ${memberTitle} opens in the main chat from the panel toolbar without losing its draft`);
 }

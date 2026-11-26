@@ -489,7 +489,7 @@ export function AppShell() {
   }, [isMobile, isNarrowMobile]);
 
   const dismissAgentSwitcher = () => {
-    setActiveTopPanel(null);
+    setActiveTopPanel((panel) => panel === "agents" ? null : panel);
     requestAnimationFrame(() => focusIfLost(document, agentsButtonRef.current));
   };
 
@@ -1543,6 +1543,14 @@ export function AppShell() {
     showAgentMemberTab(session);
   };
 
+  const openAgentInMainChat = (session: SessionInfo) => {
+    dismissAgentSwitcher();
+    // Reveal the main chat without closing any other tabs.
+    setRightPanelExpanded(false);
+    if (isMobile) setRightPanelOpen(false);
+    handleSelectSession(session);
+  };
+
   const handleOpenMemberTabFromKeyboard = (session: SessionInfo) => {
     setActiveTopPanel(null);
     setRightPanelExpanded(false);
@@ -1837,6 +1845,10 @@ export function AppShell() {
   const activeGitTab = gitTabOpen && activeFileTabId === GIT_TAB_ID;
   // Subagent work tabs: like files, only the active one is mounted.
   const activeAgentTab = agentTabs.find((tab) => `agent:${tab.sessionId}` === activeFileTabId) ?? null;
+  // Let a side chat consume its initial prompt before taking its tab away.
+  const sessionToOpenInMain = activeAgentTab && !sideChatPrompts[activeAgentTab.sessionId]
+    ? sessionCatalog.find((session) => session.id === activeAgentTab.sessionId)
+    : undefined;
   const activeCwdName = activeCwd ? getFileName(activeCwd) || activeCwd : null;
   const windowTitle = activeCwdName ? `${activeCwdName} - Pi Web` : "Pi Web";
 
@@ -2889,11 +2901,7 @@ export function AppShell() {
                   runningSessionIds={runningSessionIds}
                   unreadSessions={unreadSessions}
                   onMarkMemberRead={(sessionId) => sidebarControlRef.current?.markMemberRead(sessionId)}
-                  // A pick closes the switcher, so the strip (where it shows) takes over at once.
-                  onSelectSession={(session) => {
-                    dismissAgentSwitcher();
-                    handleSelectSession(session);
-                  }}
+                  onSelectSession={openAgentInMainChat}
                   onDismiss={dismissAgentSwitcher}
                   openSubagentTabIds={openSubagentTabIds}
                   onToggleSubagentTab={handleToggleSubagentTab}
@@ -3276,6 +3284,20 @@ export function AppShell() {
               onReorderTab={(source, target, after) => setPanelTabOrder(movePanelTab(panelTabs.map((tab) => tab.id), source, target, after))}
             />
           </div>
+          {rightPanelOpen && activeAgentTab && (
+            <button
+              type="button"
+              className="file-panel-open-main-button"
+              disabled={!sessionToOpenInMain}
+              onClick={sessionToOpenInMain ? () => openAgentInMainChat(sessionToOpenInMain) : undefined}
+              title={translate("sessionPanel.openInMainChat")}
+              aria-label={translate("sessionPanel.openInMainChat")}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M12 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-7M10 8l-4 4 4 4m-4-4h10" />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             className="file-panel-expand-button"

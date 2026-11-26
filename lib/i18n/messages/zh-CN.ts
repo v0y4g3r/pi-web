@@ -173,6 +173,7 @@ export const zhCNLocale: LocalePlugin = {
     "sessionPanel.loading": "正在加载…",
     "sessionPanel.missing": "该会话已不存在。",
     "sessionPanel.error": "无法加载该会话。",
+  "sessionPanel.openInMainChat": "在主聊天中打开",
     "sideChat.divider": "侧聊从这里开始",
     "sideChat.new": "新建侧聊",
     "agentSwitcher.openInMainChat": "已在主聊天打开",

@@ -2907,6 +2907,7 @@ span.token.table {
     min-width: 0;
   }
 }
+.file-panel-open-main-button,
 .file-panel-expand-button {
   display: flex;
   align-items: center;
@@ -2921,10 +2922,16 @@ span.token.table {
   color: var(--text);
   cursor: pointer;
 }
+.file-panel-open-main-button:not(:disabled):hover,
 .file-panel-expand-button:hover,
 .file-panel-expand-button[aria-pressed="true"] {
   color: var(--accent);
 }
+.file-panel-open-main-button:disabled {
+  color: var(--text-dim);
+  cursor: default;
+}
+.file-panel-open-main-button:focus-visible,
 .file-panel-expand-button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -3px;

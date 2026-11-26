@@ -13,7 +13,7 @@ import { checkFilePanel, checkLargeHtmlStorage, filePanelFixture, largeStorageFi
 import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkComposerFocus } from "./composer-focus.mjs";
-import { checkAgentSwitcherKeyboard } from "./agent-switcher.mjs";
+import { checkAgentSwitcherKeyboard, checkOpenAgentTabInMain } from "./agent-switcher.mjs";
 import { checkSideChatUnread, seedSideChatUnread } from "./side-chat-unread.mjs";
 import { checkSubagentUnread, seedSubagentUnread } from "./subagent-unread.mjs";
 import { checkTouchQuoteSelection } from "./quote-selection.mjs";
@@ -298,6 +298,10 @@ try {
   await checkNewSessionWorktreeMenu(page, { base, fixture: projectNavigation, wrap: true });
   await checkSessionListKeyboard(page, { base, sessionId: BRANCH });
   await checkTouchQuoteSelection(page, { base, sessionId: BRANCH });
+  await checkOpenAgentTabInMain(page, {
+    base, parentId: sideChatUnread.parentId, memberId: sideChatUnread.sideId,
+    memberTitle: "Background side chat", message: "Side chat question",
+  });
   await context.tracing.stop();
   await context.close();
   context = undefined;
@@ -311,6 +315,10 @@ try {
   await checkGitCompare(page, { base, fixture: gitCompare });
   await checkFocusedModelShortcut(page, { base, sessionId: BRANCH });
   await checkAgentSwitcherKeyboard(page, { base, sessionId: BRANCH, childId: KEYBOARD_AGENT, childTitle: KEYBOARD_AGENT_TITLE, otherSessionId: APPEND });
+  await checkOpenAgentTabInMain(page, {
+    base, parentId: BRANCH, memberId: KEYBOARD_AGENT,
+    memberTitle: KEYBOARD_AGENT_TITLE, message: "Sample agent answer", filePath: previewFile,
+  });
   await checkSubagentUnread(page, { base, fixture: subagentUnread });
   await checkSideChatUnread(page, { base, fixture: sideChatUnread });
   await context.tracing.stop();

@@ -173,6 +173,7 @@ export const enLocale: LocalePlugin = {
     "sessionPanel.loading": "Loading…",
     "sessionPanel.missing": "This session no longer exists.",
     "sessionPanel.error": "Could not load this session.",
+  "sessionPanel.openInMainChat": "Open in main chat",
     "sideChat.divider": "Side chat starts here",
     "sideChat.new": "New side chat",
     "agentSwitcher.openInMainChat": "Open in the main chat",
