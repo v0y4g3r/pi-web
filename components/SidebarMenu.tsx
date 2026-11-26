@@ -123,8 +123,10 @@ export interface SidebarMenuProps {
    * the menu has closed.
    */
   returnFocusTo?: HTMLElement | null;
-  /** Desktop width in px. */
+  /** Desktop width in px (minimum when fitting labels). */
   width?: number;
+  /** Size a desktop menu to its labels within the viewport. Wrap labels that still don't fit, including on a sheet. */
+  fitLabels?: boolean;
   /**
    * The files tab's project and worktree menus on a desktop: the look of the
    * dropdowns they were on main, rows divided by lines, 11px.
@@ -390,6 +392,7 @@ export interface SidebarMenuSurfaceProps {
   cancelLabel: string;
   focusCancel?: boolean;
   width?: number;
+  fitLabels?: boolean;
   classic?: boolean;
   footer?: ReactNode;
   surfaceRef?: Ref<HTMLDivElement>;
@@ -487,6 +490,7 @@ export function SidebarMenuSurface({
   cancelLabel,
   focusCancel = false,
   width = DEFAULT_MENU_WIDTH,
+  fitLabels = false,
   classic = false,
   footer,
   surfaceRef,
@@ -533,15 +537,16 @@ export function SidebarMenuSurface({
     </>
   ) : list;
   const menuRole = custom || filtered || hasFooter ? undefined : "menu";
+  const fitClass = fitLabels ? " is-fit-labels" : "";
 
   if (!sheet) {
     return (
       <div
         ref={surfaceRef}
-        className={classic ? "sidebar-menu is-classic" : "sidebar-menu"}
+        className={`sidebar-menu${classic ? " is-classic" : ""}${fitClass}`}
         role={menuRole ?? "dialog"}
         aria-label={ariaLabel}
-        style={{ width }}
+        style={fitLabels ? { width: "max-content", minWidth: `min(${width}px, var(--sidebar-menu-max-width))` } : { width }}
         {...isolateEvents}
       >
         {body}
@@ -554,7 +559,7 @@ export function SidebarMenuSurface({
       {/* The backdrop takes the tap that closes the sheet, so it reaches neither the
           drawer's own backdrop (which would close the sidebar) nor a row. */}
       <div className="sidebar-sheet-backdrop" aria-hidden="true" onClick={() => onClose("outside")} />
-      <div ref={surfaceRef} className="sidebar-sheet" role="dialog" aria-modal="true" aria-label={ariaLabel}>
+      <div ref={surfaceRef} className={`sidebar-sheet${fitClass}`} role="dialog" aria-modal="true" aria-label={ariaLabel}>
         {title ? <div className="sidebar-sheet-title">{title}</div> : null}
         <div className="sidebar-sheet-body" role={menuRole} aria-label={menuRole ? ariaLabel : undefined}>{body}</div>
         <button
@@ -584,6 +589,7 @@ export function SidebarMenu({
   onClose,
   returnFocusTo,
   width,
+  fitLabels,
   classic = false,
   footer,
   focusKey = "",
@@ -630,13 +636,16 @@ export function SidebarMenu({
     const position = () => {
       const current = anchorRef.current;
       if (!current) return;
-      const rect = surface.getBoundingClientRect();
-      const { left, top } = placeSidebarMenu(current, { width: rect.width, height: rect.height }, {
+      const bounds = {
         left: viewport?.offsetLeft ?? 0,
         top: viewport?.offsetTop ?? 0,
         width: viewport?.width ?? window.innerWidth,
         height: viewport?.height ?? window.innerHeight,
-      });
+      };
+      if (fitLabels) {
+        surface.style.setProperty("--sidebar-menu-max-width", `${Math.max(0, bounds.width - 2 * MENU_MARGIN)}px`);
+      }
+      const { left, top } = placeSidebarMenu(current, surface.getBoundingClientRect(), bounds);
       surface.style.left = `${left}px`;
       surface.style.top = `${top}px`;
     };
@@ -651,8 +660,9 @@ export function SidebarMenu({
       window.removeEventListener("resize", position);
       viewport?.removeEventListener("resize", position);
       viewport?.removeEventListener("scroll", position);
+      if (fitLabels) surface.style.removeProperty("--sidebar-menu-max-width");
     };
-  }, [visible, sheet, anchorKey, custom]);
+  }, [visible, sheet, anchorKey, custom, fitLabels]);
 
   useEffect(() => {
     setFilterQuery("");
@@ -785,6 +795,7 @@ export function SidebarMenu({
       cancelLabel={cancelLabel}
       focusCancel={focusCancel}
       width={width}
+      fitLabels={fitLabels}
       classic={classic}
       footer={footer}
       surfaceRef={surfaceRef}

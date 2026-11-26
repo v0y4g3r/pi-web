@@ -590,6 +590,7 @@ export function ProjectWorktreePicker({
         onClose={closeMenu}
         returnFocusTo={menu?.opener ?? null}
         width={menu?.width}
+        fitLabels={inline && menu?.kind === "worktree"}
         classic={classic}
         footer={menuFooter}
         focusKey={body ? `${body.kind}:${body.kind === "remove" && body.dirty}` : "list"}

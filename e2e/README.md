@@ -62,6 +62,9 @@ Coverage:
   session, directory, draft, files and group expansion; + still opens in the
   same tab, and no session is created, copied, prompted or stopped. An
   unavailable directory shows the validation error instead of another session.
+- The new-session worktree dropdown fits a long branch name on desktop and
+  wraps it in the mobile sheet without clipping it. Both select the real
+  linked checkout from the fixture.
 - Ctrl+B opens or focuses Sessions, and hides the sidebar when the list has
   focus. Up/Down moves focus without navigating; Enter opens the focused
   session in place and dismisses the drawer on mobile.

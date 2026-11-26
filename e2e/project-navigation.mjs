@@ -22,7 +22,9 @@ export function createProjectNavigationFixtures({ agentDir, sessionDir, timestam
   ], { env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: gitConfig }, timeout: 10_000, stdio: "pipe" });
   git("init", "-q");
   git("commit", "--allow-empty", "-qm", "fixture");
-  git("worktree", "add", "-b", "test/project-tab", worktree);
+  // Too wide for a fixed dropdown or a phone, even with no break in the name.
+  const branch = `test/${"longworktreename".repeat(7)}`;
+  git("worktree", "add", "-b", branch, worktree);
   const note = join(worktree, "project-note.html");
   writeFileSync(note, filePanelFixture);
   const id = "e2e-project-navigation";
@@ -32,7 +34,35 @@ export function createProjectNavigationFixtures({ agentDir, sessionDir, timestam
     { type: "message", id: "project-answer", parentId: "project-user", timestamp, message: { role: "assistant", content: "E2E linked-worktree answer" } },
   ];
   writeFileSync(join(sessionDir, `2026-08-23T00-00-00-000Z_${id}.jsonl`), entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
-  return { id, root, worktree, empty, note };
+  return { id, root, worktree, empty, note, branch };
+}
+
+export async function checkNewSessionWorktreeMenu(page, { base, fixture, wrap = false }) {
+  await page.goto(`${base}/?cwd=${encodeURIComponent(fixture.root)}`, { waitUntil: "domcontentloaded" });
+  const picker = page.getByRole("group", { name: "New session location", exact: true });
+  await picker.getByTitle(`Worktree: ${fixture.root}`, { exact: true }).click();
+  const menu = page.getByRole("menu", { name: "Switch worktree", exact: true });
+  const choice = menu.getByRole("menuitemradio", { name: fixture.branch, exact: true });
+  const textLayout = await choice.locator(".sidebar-menu-label").evaluate((label) => {
+    const range = document.createRange();
+    range.selectNodeContents(label.firstElementChild ?? label);
+    const lines = Array.from(range.getClientRects());
+    const textBox = label.getBoundingClientRect();
+    const row = label.closest("button").getBoundingClientRect();
+    return {
+      wrapped: lines.length > 1,
+      inRow: lines.length > 0 && lines.every((line) => line.left >= textBox.left - 1 && line.right <= textBox.right + 1
+        && line.top >= row.top - 1 && line.bottom <= row.bottom + 1),
+    };
+  });
+  const { width } = page.viewportSize();
+  const box = await menu.boundingBox();
+  assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1, "the menu stays within the screen");
+  assert.ok(textLayout.inRow, "the full worktree name fits within its row");
+  assert.equal(textLayout.wrapped, wrap, "the name wraps only when it cannot fit on one line");
+  await choice.click();
+  await page.waitForURL((url) => url.searchParams.get("cwd") === fixture.worktree);
+  console.log(`PASS: the new-session worktree menu shows the full branch at ${width}px`);
 }
 
 export async function checkProjectNavigation({ browser, base, artifacts, fixture, otherSessionId, api, post }) {

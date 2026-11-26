@@ -28,7 +28,7 @@ import { checkFilesPlacement, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionListKeyboard } from "./session-list-keyboard.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkSessionTransport } from "./session-transport.mjs";
-import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
+import { checkNewSessionWorktreeMenu, checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
 
@@ -295,6 +295,7 @@ try {
   context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-US", isMobile: true, hasTouch: true });
   await context.tracing.start({ screenshots: true, snapshots: true });
   page = await context.newPage();
+  await checkNewSessionWorktreeMenu(page, { base, fixture: projectNavigation, wrap: true });
   await checkSessionListKeyboard(page, { base, sessionId: BRANCH });
   await checkTouchQuoteSelection(page, { base, sessionId: BRANCH });
   await context.tracing.stop();
@@ -305,6 +306,7 @@ try {
   context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
   await context.tracing.start({ screenshots: true, snapshots: true });
   page = await context.newPage();
+  await checkNewSessionWorktreeMenu(page, { base, fixture: projectNavigation });
   await checkSessionListKeyboard(page, { base, sessionId: BRANCH });
   await checkGitCompare(page, { base, fixture: gitCompare });
   await checkFocusedModelShortcut(page, { base, sessionId: BRANCH });
