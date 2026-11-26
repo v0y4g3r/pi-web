@@ -91,6 +91,7 @@ import { loadAgentStripLocked, saveAgentStripLocked } from "@/lib/agent-strip-lo
 import { claimDoneChime } from "@/lib/done-chime";
 import { readJsonOrThrow } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
+import type { UnreadSessionIds } from "@/lib/unread-markers";
 
 type SessionCopyField = "file" | "id" | "projectDir" | "gitBranch" | "gitWorktree";
 type AutoNameStatus =
@@ -210,6 +211,7 @@ export function AppShell() {
       return ids;
     });
   }, []);
+  const [unreadSessions, setUnreadSessions] = useState<UnreadSessionIds>(() => ({ ids: new Set(), problemIds: new Set() }));
   const agentsBadge = activeSessionFamily ? getAgentsBadge(activeSessionFamily.subagents, runningSessionIds) : null;
   const agentsButtonLabel = agentsBadge?.running
     ? translate("agentSwitcher.titleRunning", { count: agentsBadge.count })
@@ -1848,6 +1850,7 @@ export function AppShell() {
         onBackgroundTaskDone={handleBackgroundTaskDone}
         hiddenFinishedSessionIds={hiddenFinishedSessionIds}
         onRunningSessionIdsChange={handleRunningSessionIdsChange}
+        onUnreadSessionsChange={setUnreadSessions}
         onSessionsChange={handleSessionsChange}
       />
       <div style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
@@ -2848,6 +2851,7 @@ export function AppShell() {
                   subagents={activeSessionFamily.subagents}
                   selectedSessionId={selectedSession.id}
                   runningSessionIds={runningSessionIds}
+                  unreadSessions={unreadSessions}
                   // A pick closes the switcher, so the strip (where it shows) takes over at once.
                   onSelectSession={(session) => {
                     dismissAgentSwitcher();

@@ -58,20 +58,35 @@ export async function checkSubagentUnread(page, { base, fixture }) {
     assert.ok(await problem.isVisible(), "opening the parent does not read its children");
 
     const agents = page.getByRole("listbox", { name: "Agents", exact: true });
-    const openAgents = () => page.getByRole("button", { name: /^Agents(?:$|:)/ }).click();
+    const openAgents = () => page.keyboard.press("Control+s");
+    const workerOption = (worker) => agents.getByRole("option", { name: new RegExp(worker.title) });
+    const successDot = workerOption(finished).getByRole("img", { name: "New session activity", exact: true });
+    const problemName = "Unread sub-agent failure or stop";
+    const failedDot = workerOption(failed).getByRole("img", { name: problemName, exact: true });
+    const agentDots = agents.getByRole("img", { name: /^(New session activity|Unread sub-agent failure or stop)$/ });
     await openAgents();
-    await agents.getByRole("option", { name: new RegExp(failed.title) }).press("Alt+Enter");
+    await successDot.waitFor();
+    await failedDot.waitFor();
+    assert.equal(await agentDots.count(), 2, "only the workers with new results have dots");
+    assert.equal(await successDot.evaluate((dot) => getComputedStyle(dot).backgroundColor), "rgb(8, 145, 178)");
+    assert.equal(await failedDot.evaluate((dot) => getComputedStyle(dot).backgroundColor), "rgb(239, 68, 68)");
+    await workerOption(failed).press("Alt+Enter");
     await page.getByRole("tab", { name: `Sub-agent ${failed.title}`, exact: true }).waitFor();
     await unread.waitFor();
     assert.equal(await unread.evaluate((dot) => getComputedStyle(dot).backgroundColor), "rgb(8, 145, 178)");
     assert.equal(await problem.count(), 0);
 
     await openAgents();
-    await agents.getByRole("option", { name: new RegExp(finished.title) }).click();
+    await successDot.waitFor();
+    assert.equal(await failedDot.count(), 0, "reading the failed worker leaves the successful worker unread");
+    await workerOption(finished).press("Enter");
     await page.waitForURL((url) => url.searchParams.get("session") === finished.id);
     await unread.or(problem).waitFor({ state: "detached" });
     assert.ok(await spinner.isVisible());
-    console.log("PASS: unread subagent problems show red beside the spinner, then blue for remaining successes");
+    await openAgents();
+    await workerOption(finished).waitFor();
+    assert.equal(await agentDots.count(), 0, "reading both workers clears their dots in Agents");
+    console.log("PASS: Agents shows separate blue and red subagent dots while the sidebar shows the highest priority");
   } finally {
     await page.unroute(runningRoute);
   }

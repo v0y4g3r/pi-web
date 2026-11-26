@@ -18,6 +18,11 @@ export const UNREAD_SESSIONS_STORAGE_KEY = "pi-web:unread-session-ids";
 export type UnreadMark = number | { at: number; problemAt: number };
 export type UnreadMarks = ReadonlyMap<string, UnreadMark>;
 
+export interface UnreadSessionIds {
+  ids: ReadonlySet<string>;
+  problemIds: ReadonlySet<string>;
+}
+
 type MemberResult = { at: number; problem: boolean };
 
 function markTime(mark: UnreadMark): number {

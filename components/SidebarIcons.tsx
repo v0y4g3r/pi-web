@@ -171,6 +171,10 @@ export function PencilIcon(props: SidebarIconProps) {
   return <SidebarIcon {...props}><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /></SidebarIcon>;
 }
 
+export function SessionUnreadDot({ label, problem, title }: { label: string; problem: boolean; title?: string }) {
+  return <span className={problem ? "session-tree-unread is-problem" : "session-tree-unread"} role="img" aria-label={label} title={title} />;
+}
+
 /** Filled dot: "mark as unread". */
 export function DotIcon(props: SidebarIconProps) {
   return <SidebarIcon {...props}><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none" /></SidebarIcon>;

@@ -6,8 +6,9 @@ import { busySubagentSubtrees, countRunningSubagents, sideChatTitle } from "@/li
 import { MAX_SESSION_STATS_IDS, type SessionUsageSummary } from "@/lib/session-stats";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
+import type { UnreadSessionIds } from "@/lib/unread-markers";
 import { DeleteConfirm } from "./SessionTree";
-import { TrashIcon } from "./SidebarIcons";
+import { SessionUnreadDot, TrashIcon } from "./SidebarIcons";
 import { errorMessage } from "@/lib/errors";
 
 export interface AgentSessionPanelControl {
@@ -20,6 +21,7 @@ interface Props {
   subagents: SessionInfo[];
   selectedSessionId: string;
   runningSessionIds: ReadonlySet<string>;
+  unreadSessions: UnreadSessionIds;
   onSelectSession: (session: SessionInfo) => void;
   onDismiss: () => void;
   openSubagentTabIds: ReadonlySet<string>;
@@ -226,6 +228,7 @@ function AgentRow({
   sideTitle,
   selected,
   running,
+  unread,
   usage,
   onSelect,
   tabShown,
@@ -244,6 +247,7 @@ function AgentRow({
   sideTitle?: string;
   selected: boolean;
   running: boolean;
+  unread?: "activity" | "problem";
   usage?: SessionUsageSummary;
   onSelect: () => void;
   tabShown?: boolean;
@@ -261,6 +265,7 @@ function AgentRow({
   const relation = session.relation?.kind === "subagent" ? session.relation : null;
   const side = session.relation?.kind === "side";
   const status: SubagentSessionStatus = running ? "running" : relation?.status ?? "completed";
+  const unreadLabel = unread ? t(unread === "problem" ? "sidebar.unreadSubagentProblem" : "sidebar.newSessionActivity") : undefined;
   const primary = main ? t("agentSwitcher.main") : side ? sideTitle ?? t("agentSwitcher.sideChat") : subagentTitle(session);
   const profile = side ? t("agentSwitcher.sideChat") : relation?.profile ?? t("agentSwitcher.subagent");
   const modelId = usage?.model?.modelId;
@@ -380,6 +385,7 @@ function AgentRow({
               <span>{t(`agentSwitcher.status.${status}`)}</span>
             </>
           )}
+          {unreadLabel && <SessionUnreadDot label={unreadLabel} problem={unread === "problem"} title={unreadLabel} />}
         </span>
       </button>
       {onNewSideChat && (
@@ -469,7 +475,7 @@ function focusAgentRowOnArrow(event: KeyboardEvent<HTMLDivElement>) {
   rows[next]?.focus();
 }
 
-export function AgentSessionPanel({ controlRef, rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, onDismiss, openSubagentTabIds, onToggleSubagentTab, onOpenMemberTab, onNewSideChat, onDeleteMember }: Props) {
+export function AgentSessionPanel({ controlRef, rootSession, subagents, selectedSessionId, runningSessionIds, unreadSessions, onSelectSession, onDismiss, openSubagentTabIds, onToggleSubagentTab, onOpenMemberTab, onNewSideChat, onDeleteMember }: Props) {
   const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement>(null);
   const focusRow = useCallback(() => {
@@ -641,6 +647,7 @@ export function AgentSessionPanel({ controlRef, rootSession, subagents, selected
               sideTitle={session.relation?.kind === "side" ? sideChatTitle(session, t("agentSwitcher.sideChat"), subagents) : undefined}
               selected={session.id === selectedSessionId}
               running={runningSessionIds.has(session.id)}
+              unread={unreadSessions.problemIds.has(session.id) ? "problem" : unreadSessions.ids.has(session.id) ? "activity" : undefined}
               usage={usage[session.id]}
               onSelect={() => onSelectSession(session)}
               tabShown={openSubagentTabIds.has(session.id)}

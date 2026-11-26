@@ -37,7 +37,13 @@ export async function checkSideChatUnread(page, { base, fixture }) {
     const spinner = row.getByRole("img", { name: "Agent running…", exact: true });
     const unread = row.getByRole("img", { name: "New session activity", exact: true });
     await spinner.waitFor();
+    await page.keyboard.press("Control+s");
+    const agents = page.getByRole("listbox", { name: "Agents", exact: true });
+    const side = agents.getByRole("option", { name: new RegExp(sideTitle) });
+    const sideDot = side.getByRole("img", { name: "New session activity", exact: true });
+    await side.getByText("Running", { exact: true }).waitFor();
     assert.equal(await unread.count(), 0, "sending the side prompt does not mark it unread");
+    assert.equal(await sideDot.count(), 0, "the running side chat has no unread reply yet");
 
     // Save a reply that started before the sidebar loaded. Its save time is
     // what makes it new. The force scan stands in for agent_end's invalidation.
@@ -49,17 +55,23 @@ export async function checkSideChatUnread(page, { base, fixture }) {
     running = false;
     await spinner.waitFor({ state: "detached" });
     await unread.waitFor({ timeout: 12_000 });
-    assert.equal(await unread.evaluate((dot) => getComputedStyle(dot).backgroundColor), "rgb(8, 145, 178)");
+    const color = await unread.evaluate((dot) => getComputedStyle(dot).backgroundColor);
+    assert.equal(color, "rgb(8, 145, 178)");
+    await sideDot.waitFor();
+    assert.equal(await sideDot.evaluate((dot) => getComputedStyle(dot).backgroundColor), color);
     await row.getByRole("link", { name: new RegExp(parentTitle) }).click();
     assert.ok(await unread.isVisible(), "the parent does not read the side chat");
 
-    await page.getByRole("button", { name: /^Agents(?:$|:)/ }).click();
-    await page.getByRole("listbox", { name: "Agents", exact: true })
-      .getByRole("option", { name: new RegExp(sideTitle) }).press("Alt+Enter");
+    await page.keyboard.press("Control+s");
+    await sideDot.waitFor();
+    await side.press("Alt+Enter");
     await page.getByRole("tab", { name: "Side chat", exact: true }).waitFor();
     await page.getByText(answerText, { exact: true }).waitFor();
     await unread.waitFor({ state: "detached" });
-    console.log("PASS: an unread side-chat reply replaces the spinner with a blue dot until that side chat is opened");
+    await page.keyboard.press("Control+s");
+    await side.waitFor();
+    assert.equal(await sideDot.count(), 0, "reading the side chat clears the mark in Agents too");
+    console.log("PASS: an unread side-chat reply shows a blue dot in the sidebar and live Agents list until read");
   } finally {
     await page.unroute(runningRoute);
   }

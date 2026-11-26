@@ -47,6 +47,7 @@ import {
   MoreIcon,
   PlusIcon,
   RestoreIcon,
+  SessionUnreadDot,
   SpinnerIcon,
   StarIcon,
   TrashIcon,
@@ -645,7 +646,7 @@ const SessionRowView = memo(function SessionRowView({
     const problem = status.unreadMember === "problem";
     const label = t(problem ? "sidebar.unreadSubagentProblem" : "sidebar.newSessionActivity");
     const title = problem ? label : t("sidebar.newActivity");
-    meta = <>{meta}<span className={problem ? "session-tree-unread is-problem" : "session-tree-unread"} role="img" aria-label={label} /></>;
+    meta = <>{meta}<SessionUnreadDot label={label} problem={problem} /></>;
     metaState += " is-unread";
     metaTitle = metaTitle ? `${metaTitle} · ${title}` : title;
   }
