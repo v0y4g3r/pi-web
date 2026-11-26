@@ -37,12 +37,12 @@ export function handleGlobalEscape(event: KeyboardEvent): boolean {
   return true;
 }
 
-type ControlLetterEvent = Pick<KeyboardEvent, "key" | "ctrlKey"> &
+type ControlKeyEvent = Pick<KeyboardEvent, "key" | "ctrlKey"> &
   Partial<Pick<KeyboardEvent, "altKey" | "metaKey" | "shiftKey" | "isComposing">>;
 
-function isControlLetter(event: ControlLetterEvent, letter: string): boolean {
+function isControlKey(event: ControlKeyEvent, key: string): boolean {
   return event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey
-    && !event.isComposing && event.key.toLowerCase() === letter;
+    && !event.isComposing && event.key.toLowerCase() === key;
 }
 
 /**
@@ -56,15 +56,15 @@ function isControlLetter(event: ControlLetterEvent, letter: string): boolean {
  * (AltGr's second half on Windows) and Chrome's Ctrl+Shift+L stay theirs. The
  * letter decides, so the shortcut follows the layout.
  */
-export function isModelSelectorShortcut(event: ControlLetterEvent): boolean {
-  return isControlLetter(event, "l");
+export function isModelSelectorShortcut(event: ControlKeyEvent): boolean {
+  return isControlKey(event, "l");
 }
 
-type PanelShortcutEvent = ControlLetterEvent & { keyCode?: number };
+type PanelShortcutEvent = ControlKeyEvent & { keyCode?: number };
 
-function isPanelShortcut(event: PanelShortcutEvent, letter: string): boolean {
+function isPanelShortcut(event: PanelShortcutEvent, key: string): boolean {
   // Safari can report the IME's committing key with isComposing already false.
-  return event.keyCode !== 229 && isControlLetter(event, letter);
+  return event.keyCode !== 229 && isControlKey(event, key);
 }
 
 export function isAgentSwitcherShortcut(event: PanelShortcutEvent): boolean {
@@ -73,6 +73,10 @@ export function isAgentSwitcherShortcut(event: PanelShortcutEvent): boolean {
 
 export function isSessionListShortcut(event: PanelShortcutEvent): boolean {
   return isPanelShortcut(event, "b");
+}
+
+export function isTerminalShortcut(event: PanelShortcutEvent): boolean {
+  return isPanelShortcut(event, "`");
 }
 
 /**
@@ -111,6 +115,7 @@ interface UseGlobalKeyboardShortcutsOptions {
   /** Called on Ctrl+S; only consume the key when the switcher can open. */
   onOpenAgentSwitcher?: (event: KeyboardEvent) => void;
   onToggleSessionList?: (event: KeyboardEvent) => void;
+  onOpenTerminal?: (event: KeyboardEvent, cwd: string) => void;
   /** The currently selected project directory (sidebar cwd). */
   activeCwd?: string | null;
 }
@@ -126,6 +131,7 @@ interface UseGlobalKeyboardShortcutsOptions {
  *                  imperative `open()`; ignored mid-composition)
  *   Ctrl+S       – open the Agents switcher for the current session
  *   Ctrl+B       – focus the session list, or hide it if already focused
+ *   Ctrl+`       – open the terminal for the current workspace
  *
  * Note: Esc inside <textarea> or <input> is deliberately NOT handled here.
  * ChatInput manages its own Esc logic (closing slash / @ file menus, stopping
@@ -136,7 +142,7 @@ interface UseGlobalKeyboardShortcutsOptions {
 export function useGlobalKeyboardShortcuts(
   options: UseGlobalKeyboardShortcutsOptions,
 ): void {
-  const { onNewSession, onOpenModelSelector, onOpenAgentSwitcher, onToggleSessionList, activeCwd } = options;
+  const { onNewSession, onOpenModelSelector, onOpenAgentSwitcher, onToggleSessionList, onOpenTerminal, activeCwd } = options;
 
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
@@ -163,6 +169,11 @@ export function useGlobalKeyboardShortcuts(
         return;
       }
 
+      if (onOpenTerminal && activeCwd && !e.defaultPrevented && isTerminalShortcut(e)) {
+        onOpenTerminal(e, activeCwd);
+        return;
+      }
+
       // ---- Ctrl+Alt+N: new session ----
       if (isNewSessionShortcut(e)) {
         if (!activeCwd || !onNewSession) return;
@@ -173,5 +184,5 @@ export function useGlobalKeyboardShortcuts(
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [activeCwd, onNewSession, onOpenModelSelector, onOpenAgentSwitcher, onToggleSessionList]);
+  }, [activeCwd, onNewSession, onOpenModelSelector, onOpenAgentSwitcher, onToggleSessionList, onOpenTerminal]);
 }

@@ -116,7 +116,7 @@ function lastAgentTabId(tabs: readonly { sessionId: string }[]): string | null {
   return last ? `agent:${last.sessionId}` : null;
 }
 
-function keepsAgentShortcut(target: EventTarget | null): boolean {
+function keepsWorkspaceShortcut(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.closest('[role="dialog"], .xterm')) return true;
   if (target.matches("textarea.chat-input-textarea")) return false;
@@ -1157,7 +1157,7 @@ export function AppShell() {
       (focusedPanelChat ? panelChatInputRef : chatInputRef).current?.openModelSelector();
     },
     onOpenAgentSwitcher: (event) => {
-      if (!activeSessionFamily || keepsAgentShortcut(event.target) || document.querySelector('[aria-modal="true"]')) return;
+      if (!activeSessionFamily || keepsWorkspaceShortcut(event.target) || document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
       // The expanded panel covers the Agents toolbar. Keep its tabs while revealing it.
       setRightPanelExpanded(false);
@@ -1187,6 +1187,12 @@ export function AppShell() {
       setActiveTopPanel((panel) => panel === "debug" ? panel : null);
       setSidebarVisible(true);
       sidebar.focusSessionList();
+    },
+    onOpenTerminal: (event, cwd) => {
+      const inMenu = event.target instanceof Element && event.target.closest('[role="menu"]');
+      if (inMenu || keepsWorkspaceShortcut(event.target) || document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      if (!event.repeat) handleOpenTerminal(cwd);
     },
     activeCwd,
   });

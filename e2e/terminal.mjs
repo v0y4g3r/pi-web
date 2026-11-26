@@ -68,6 +68,7 @@ try {
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/terminal" && request.method() === "POST") created.add(request.postDataJSON().id);
     });
+    const openTerminalFromComposer = () => page.locator("textarea.chat-input-textarea").press("Control+Backquote");
     const ready = () => page.locator(".terminal-panel:visible .is-ready").waitFor();
     const text = () => page.locator(".terminal-panel:visible .xterm-rows").innerText();
     // xterm replaces its character spans asynchronously after a font change/refit.
@@ -93,23 +94,39 @@ try {
     // session rows in its sessions: one above the other on a desktop, tabs on a phone.
     const showTab = (name) => (name === "Files" ? showSidebarFiles(page) : showSidebarSessions(page));
     const filesPanel = page.locator("#session-sidebar-panel-files");
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    const openGeneralSettings = async () => {
+      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await settings.getByRole("button", { name: "General", exact: true }).click();
+    };
+    const closeSettings = async () => {
+      await settings.getByRole("button", { name: "Close", exact: true }).click();
+      const backdrop = page.locator(".sidebar-overlay-backdrop");
+      if (await backdrop.isVisible()) await backdrop.click({ position: { x: viewport.width - 5, y: 100 } });
+    };
     const showPanel = () => page.getByRole("button", { name: "Show file panel", exact: true }).click();
+    const hidePanelButton = page.locator("#file-panel").getByRole("button", { name: "Hide file panel", exact: true, includeHidden: true });
     const hidePanel = async () => {
-      const button = page.locator("#file-panel").getByRole("button", { name: "Hide file panel", exact: true, includeHidden: true });
-      if (await button.getAttribute("aria-expanded") === "true") await button.click();
+      if (await hidePanelButton.getAttribute("aria-expanded") === "true") await hidePanelButton.click();
     };
     try {
       await page.goto(`${base}/?session=terminal-a1`);
       await page.getByText("Terminal session one message", { exact: true }).waitFor();
-      await showSidebar();
-      await showTab("Files");
-      await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+      await openTerminalFromComposer();
       await ready();
       await run("export PR695_TOKEN=alive; printf '\\nTOKEN:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
       await waitOutput("TOKEN:alive:[0-9]+");
       const pid = (await text()).match(/TOKEN:alive:(\d+)/)[1];
       const [id] = created;
       assert.equal(created.size, 1);
+      assert.equal((await (await fetch(`${base}/api/terminal/${id}`)).json()).cwd, workspace);
+      await hidePanel();
+      await openTerminalFromComposer();
+      await ready();
+      await run("printf '\\nSHORTCUT:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
+      await waitOutput(`SHORTCUT:alive:${pid}`);
+      assert.equal(created.size, 1, "the shortcut reopens the same terminal instead of starting another");
+      console.log(`PASS ${viewport.width}: terminal shortcut opens and reuses the active workspace's shell`);
 
       // A font change refits an existing xterm without restarting its shell or SSE.
       const fontConnections = [];
@@ -119,13 +136,13 @@ try {
       page.on("request", trackFontConnections);
       await hidePanel();
       await showSidebar();
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
-      await page.getByRole("textbox", { name: "Monospace font", exact: true }).fill("monospace");
+      await openGeneralSettings();
+      const monospace = page.getByRole("textbox", { name: "Monospace font", exact: true });
+      await monospace.press("Control+Backquote");
+      assert.equal(await hidePanelButton.getAttribute("aria-expanded"), "false", "the shortcut leaves the panel closed while Settings owns focus");
+      await monospace.fill("monospace");
       await page.getByRole("slider", { name: "Monospace font weight", exact: true }).fill("600");
-      await page.keyboard.press("Escape");
-      if (viewport.width <= 640) {
-        await page.locator(".sidebar-overlay-backdrop").click({ position: { x: viewport.width - 5, y: 100 } });
-      }
+      await closeSettings();
       await showPanel();
       await ready();
       assert.match(await page.locator(".terminal-panel:visible .xterm-rows").evaluate((el) => getComputedStyle(el).fontFamily), /^monospace,/);
@@ -168,7 +185,14 @@ try {
       await run("printf '\\033[>c'; read -rs -d c -t 5; printf '\\nQUERY:%s\\n' done");
       await waitOutput("QUERY:done");
 
+      // Cover reconnecting a hidden terminal too: on the phone reopen it from chat after reload.
+      const phone = viewport.width <= 640;
+      if (phone) await hidePanel();
       await page.reload();
+      if (phone) {
+        await page.getByText("Terminal session two message", { exact: true }).waitFor();
+        await openTerminalFromComposer();
+      }
       await ready();
       await expectFontWeight(600);
       await page.locator('.terminal-panel:visible[data-terminal-theme="light"]').waitFor();
@@ -204,12 +228,9 @@ try {
       page.on("request", trackFontConnections);
       await hidePanel();
       await showSidebar();
-      await page.getByRole("button", { name: "Settings", exact: true }).click();
+      await openGeneralSettings();
       await page.getByRole("slider", { name: "Chat & terminal font size", exact: true }).fill("18");
-      await page.keyboard.press("Escape");
-      if (viewport.width <= 640) {
-        await page.locator(".sidebar-overlay-backdrop").click({ position: { x: viewport.width - 5, y: 100 } });
-      }
+      await closeSettings();
       await showPanel();
       await ready();
       assert.equal(await xtermFontSize(), "17px");
@@ -270,7 +291,7 @@ try {
       await filesPanel.getByRole("button").and(page.getByTitle(workspace, { exact: true })).first().click();
       await page.getByRole("menuitemradio").and(page.getByTitle(otherWorkspace, { exact: true })).click();
       await page.waitForFunction((root) => document.querySelector("#session-sidebar-panel-files .project-picker-button.is-project")?.title === root, otherWorkspace);
-      await page.getByRole("button", { name: "Open workspace terminal", exact: true }).click();
+      await page.keyboard.press("Control+Backquote");
       await ready();
       const workspaceTabs = await page.evaluate(() => JSON.parse(sessionStorage.getItem("pi-web:terminal-tabs")).tabs);
       assert.deepEqual(workspaceTabs.map((tab) => tab.cwd).sort(), [workspace, otherWorkspace].sort());

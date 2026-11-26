@@ -191,6 +191,7 @@ function ToolbarIconButton({
   expanded,
   controls,
   menu,
+  keyShortcuts,
   done,
   className,
   children,
@@ -207,6 +208,7 @@ function ToolbarIconButton({
   controls?: string;
   /** It opens a menu (the Upload key's files or folder): `expanded` says whether it is open. */
   menu?: boolean;
+  keyShortcuts?: string;
   /** Brief confirmation after an action (refresh). */
   done?: boolean;
   className?: string;
@@ -224,6 +226,7 @@ function ToolbarIconButton({
       aria-expanded={expanded}
       aria-controls={controls}
       aria-haspopup={menu ? "menu" : undefined}
+      aria-keyshortcuts={keyShortcuts}
       className={`sidebar-tool-button${pressed || expanded ? " is-active" : ""}${done ? " is-done" : ""}${className ? ` ${className}` : ""}`}
     >
       {children}
@@ -3305,6 +3308,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
       onClick={() => { if (explorerCwd) onOpenTerminal?.(explorerCwd); }}
       disabled={!explorerCwd || !onOpenTerminal}
       title={t("terminal.open")}
+      keyShortcuts={explorerCwd && onOpenTerminal ? "Control+`" : undefined}
     >
       <TerminalIcon size={keyIconSize} />
     </ToolbarIconButton>
