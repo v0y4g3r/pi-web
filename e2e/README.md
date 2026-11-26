@@ -66,8 +66,9 @@ Coverage:
   wraps it in the mobile sheet without clipping it. Both select the real
   linked checkout from the fixture.
 - Ctrl+B opens or focuses Sessions, and hides the sidebar when the list has
-  focus. Up/Down moves focus without navigating; Enter opens the focused
-  session in place and dismisses the drawer on mobile.
+  focus. Up/Down moves focus without navigating; Enter opens the session
+  in place, dismisses the mobile drawer and puts the caret in its composer.
+  Enter on an already-open session also focuses its composer without sending.
 - Ctrl+S opens Agents from the composer. Arrow keys move between rows, Enter
   opens the selected session in the main chat like a click, and Alt+Enter opens
   or focuses its split tab while leaving the main session and draft intact.

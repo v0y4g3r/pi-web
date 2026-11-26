@@ -114,7 +114,7 @@ export interface SessionTreeProps {
   confirmDeleteRootId: string | null;
   /** Row whose menu is open: kept mounted, its ⋯ shown pressed. A group row's key works too. */
   activeMenuRowKey: string | null;
-  onSelectFamily(family: SessionFamily): void;
+  onSelectFamily(family: SessionFamily, focusComposerFrom?: HTMLElement): void;
   onFocusSessionRow(row: SessionRow, from: HTMLElement): void;
   /** `all` (Alt+click): every group follows this one. */
   onToggleGroup(projectKey: string, all: boolean): void;
@@ -700,6 +700,14 @@ const SessionRowView = memo(function SessionRowView({
     </>
   );
 
+  const selectFromControl = (event: ReactMouseEvent<HTMLButtonElement | HTMLAnchorElement>) => {
+    event.stopPropagation();
+    if (!status.transient && !isPlainActivation(event)) return;
+    event.preventDefault();
+    // Native keyboard activation also clicks the control, but with no click count.
+    handlers.current.onSelectFamily(family, event.detail === 0 ? event.currentTarget : undefined);
+  };
+
   return (
     <div
       className={className}
@@ -712,7 +720,7 @@ const SessionRowView = memo(function SessionRowView({
     >
       {status.transient ? (
         // No file yet: a link would open a session no other tab can load.
-        <button type="button" className="session-tree-main" title={tooltip} aria-current={status.selected ? "true" : undefined}>
+        <button type="button" className="session-tree-main" title={tooltip} aria-current={status.selected ? "true" : undefined} onClick={selectFromControl}>
           {mainContent}
         </button>
       ) : (
@@ -725,13 +733,7 @@ const SessionRowView = memo(function SessionRowView({
           href={sessionDeepLink(root.id)}
           title={tooltip}
           aria-current={status.selected ? "true" : undefined}
-          onClick={(event) => {
-            // The row's handler must not select it again, nor on a modified click.
-            event.stopPropagation();
-            if (!isPlainActivation(event)) return;
-            event.preventDefault();
-            handlers.current.onSelectFamily(family);
-          }}
+          onClick={selectFromControl}
         >
           {mainContent}
         </a>

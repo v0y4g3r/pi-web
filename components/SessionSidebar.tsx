@@ -237,6 +237,8 @@ function sessionListUrl(summary: boolean, force: boolean): string {
 export interface SelectSessionOptions {
   /** Leave a phone's drawer open: the sidebar has more to show (a fork's revealed row and its toast). */
   keepSidebarOpen?: boolean;
+  /** Keyboard activation hands focus from the list's control to the selected chat. */
+  focusComposerFrom?: HTMLElement;
 }
 
 interface Props {
@@ -2677,12 +2679,12 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     ? (visibleRows.find((row): row is SessionRow => row.kind === "session" && row.key === menu.row.key) ?? menu.row)
     : null;
 
-  const handleSelectFamily = useCallback((family: SessionFamily) => {
+  const handleSelectFamily = useCallback((family: SessionFamily, focusComposerFrom?: HTMLElement) => {
     const remembered = lastMainChatMemberByRoot.current;
     const memberId = remembered.get(family.root.id);
     const member = memberId ? family.subagents.find(({ id }) => id === memberId) : undefined;
     if (!member) remembered.delete(family.root.id);
-    handleSelectSessionFromList(member ?? family.root);
+    handleSelectSessionFromList(member ?? family.root, undefined, undefined, { focusComposerFrom });
   }, [handleSelectSessionFromList]);
 
   // Every group at once: a group's menu, or Alt+click on its header.

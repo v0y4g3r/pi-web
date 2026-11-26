@@ -2027,6 +2027,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         if (recentlyComposed) e.preventDefault();
         return;
       }
+      // Enter may still be held after opening a session from the keyboard.
+      if (sendShortcut && e.repeat) {
+        e.preventDefault();
+        return;
+      }
 
       if (e.key === "Escape" && !isComposing && !extensionUiOpen) {
         const textarea = textareaRef.current;

@@ -55,5 +55,29 @@ export async function checkSessionListKeyboard(page, { base, sessionId }) {
   await page.waitForURL((url) => url.searchParams.get("session") === nextId);
   assert.equal(await page.evaluate(() => window.__sessionKeyboardDocument), true, "Enter opens in place");
   await expanded(!mobile).waitFor();
-  console.log(`PASS: Ctrl+B opens, focuses and hides the session list; arrows and Enter navigate at ${page.viewportSize().width}px`);
+  await focused(composer).waitFor();
+  const draft = "Continue in the opened session";
+  await page.keyboard.insertText(draft);
+  assert.equal(await composer.inputValue(), draft);
+
+  // Enter on the current session must focus the same composer without sending its draft.
+  await page.keyboard.press("Control+b");
+  await focused(link(neighbor)).waitFor();
+  const agentRoute = `**/api/agent/${nextId}`;
+  const sends = ["prompt", "steer", "follow_up"];
+  const blockSend = (route) => route.request().method() === "POST" && sends.includes(route.request().postDataJSON()?.type)
+    ? route.abort()
+    : route.continue();
+  await page.route(agentRoute, blockSend);
+  try {
+    await page.keyboard.down("Enter");
+    await focused(composer).waitFor();
+    if (!mobile) await page.keyboard.down("Enter"); // A held key must not send a second Enter into the composer.
+    assert.equal(await composer.inputValue(), draft);
+  } finally {
+    await page.keyboard.up("Enter");
+    await page.unroute(agentRoute, blockSend);
+  }
+  await composer.fill("");
+  console.log(`PASS: Ctrl+B focuses the session list; Enter opens the focused session and hands focus to its composer at ${page.viewportSize().width}px`);
 }

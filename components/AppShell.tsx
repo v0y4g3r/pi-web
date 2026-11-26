@@ -366,6 +366,17 @@ export function AppShell() {
   }, [reclampRightPanelWidth, reclampSidebarWidth, rightPanelOpen]);
   const chatInputRef = useRef<ChatInputHandle | null>(null);
   const panelChatInputRef = useRef<ChatInputHandle | null>(null);
+  const [composerFocusRequest, setComposerFocusRequest] = useState<{ sessionId: string; from: HTMLElement } | null>(null);
+  const composerFocusPending = composerFocusRequest !== null && composerFocusRequest.sessionId === selectedSession?.id;
+  useEffect(() => {
+    if (composerFocusRequest && !composerFocusPending) setComposerFocusRequest(null);
+  }, [composerFocusRequest, composerFocusPending]);
+  const focusOpenedComposer = useCallback((input: ChatInputHandle | null) => {
+    setComposerFocusRequest(null);
+    if (!input || document.querySelector('[aria-modal="true"]')) return;
+    if (document.activeElement === composerFocusRequest?.from) input.focus();
+    else focusIfLost(document, input);
+  }, [composerFocusRequest]);
   // `/side <prompt>`: the text that seeds the side chat's composer, until its panel consumes it.
   const [sideChatPrompts, setSideChatPrompts] = useState<Record<string, string>>({});
   const topBarRef = useRef<HTMLDivElement>(null);
@@ -1025,6 +1036,8 @@ export function AppShell() {
   }, [activeCwd, changeFileWorkspace, invalidateWorkspaceRestore, newSessionCwd, router, selectedSession, restoreWorkspaceContext]);
 
   const handleSelectSession = useCallback((session: SessionInfo, isRestore = false, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => {
+    const from = options?.focusComposerFrom;
+    setComposerFocusRequest(from ? { sessionId: session.id, from } : null);
     setSearchTarget(entryId ? { sessionId: session.id, entryId, blockIndex } : null);
     invalidateWorkspaceRestore();
     const activeDraftKey = activeNewSessionDraftKeyRef.current;
@@ -3151,6 +3164,7 @@ export function AppShell() {
               onSideSession={handleSideSession}
               modelsRefreshKey={modelsRefreshKey}
               chatInputRef={chatInputRef}
+              onComposerReady={composerFocusPending ? focusOpenedComposer : undefined}
               onBranchDataChange={handleBranchDataChange}
               onSystemPromptChange={handleSystemPromptChange}
               onSystemToolsChange={handleSystemToolsChange}
