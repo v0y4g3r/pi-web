@@ -116,21 +116,31 @@ export function forkFailureMessage(code: string | undefined, error: string): { k
   }
 }
 
-/**
- * A refused "New worktree…" (POST /api/worktrees): a branch another worktree
- * has checked out names that checkout in the user's language (git checks a
- * branch out once), or says its folder is gone and `git worktree prune`
- * clears it; anything else is the server's error, as before.
- */
+/** Localize known worktree refusals by code, not by matching Git's text. */
 export function worktreeCreateFailure(
-  data: { error?: string; code?: string; branch?: string; worktreePath?: string },
+  data: { error?: string; code?: string; branch?: string | null; worktreePath?: string },
   status: number,
-): { key: string; params: { branch: string; path: string } } | { error: string } {
-  const key = data.code === "branch_in_use" ? "sidebar.worktreeBranchInUse"
-    : data.code === "branch_worktree_missing" ? "sidebar.worktreeBranchMissing"
-    : null;
-  if (key && data.branch && data.worktreePath) {
-    return { key, params: { branch: data.branch, path: data.worktreePath } };
+): { key: string; params?: { branch?: string; path: string } } | { error: string } {
+  const path = data.worktreePath;
+  switch (data.code) {
+    case "invalid_pr_url": return { key: "sidebar.invalidPullRequestUrl" };
+    case "pr_repository_mismatch": return { key: "sidebar.pullRequestRepositoryMismatch" };
+    case "gh_required": return { key: "sidebar.worktreeGhRequired" };
+    case "pr_lookup_failed": return { key: "sidebar.pullRequestLookupFailed" };
+    case "pr_checkout_failed": return { key: "sidebar.pullRequestCheckoutFailed" };
+    case "pr_worktree_exists":
+      if (path) return { key: "sidebar.pullRequestWorktreeExists", params: { path } };
+      break;
+    case "pr_worktree_retained":
+      if (path) return { key: "sidebar.pullRequestWorktreeRetained", params: { path } };
+      break;
+    case "branch_in_use":
+    case "branch_worktree_missing":
+      if (data.branch && path) return {
+        key: data.code === "branch_in_use" ? "sidebar.worktreeBranchInUse" : "sidebar.worktreeBranchMissing",
+        params: { branch: data.branch, path },
+      };
+      break;
   }
   return { error: data.error ?? `HTTP ${status}` };
 }

@@ -67,7 +67,10 @@ Coverage:
   unavailable directory shows the validation error instead of another session.
 - The new-session worktree dropdown fits a long branch name on desktop and
   wraps it in the mobile sheet without clipping it. Both select the real
-  linked checkout from the fixture.
+  linked checkout from the fixture. On POSIX, the GitHub PR form uses a
+  fixture `gh` on PATH to check out a real detached worktree without network
+  credentials, then moves the fresh composer and its draft there by keyboard
+  on desktop and by touch on mobile.
 - Archive and Delete ask about an existing linked checkout, never the main
   checkout. Cancel and the unchecked default preserve it. Opting in can
   remove a clean checkout without deleting its branch. Bulk archive leaves

@@ -54,6 +54,7 @@ import {
   type NewSessionOptions,
   type NewSessionTarget,
   type ProjectChoice,
+  type WorktreeCreateSource,
 } from "@/lib/new-session-context";
 import {
   clearLastOpen,
@@ -1756,12 +1757,12 @@ export function AppShell() {
   const handleRefreshNewSessionWorktrees = useCallback(() => {
     sidebarControlRef.current?.refreshWorktrees();
   }, []);
-  const handleCreateNewSessionWorktree = useCallback(async (project: ProjectChoice, branch: string) => {
+  const handleCreateNewSessionWorktree = useCallback(async (project: ProjectChoice, source: WorktreeCreateSource) => {
     const control = sidebarControlRef.current;
     if (!control) throw new Error("The session sidebar is not mounted");
-    const result = await control.createWorktree(project, branch);
+    const result = await control.createWorktree(project, source);
     // The bar moves there next, before any report lists it.
-    if ("path" in result) newSessionMoveRef.current = { cwd: result.path, project, branch };
+    if ("path" in result) newSessionMoveRef.current = { cwd: result.path, project, branch: result.branch };
     return result;
   }, []);
   const handleNewSessionBarFocusDone = useCallback(() => {

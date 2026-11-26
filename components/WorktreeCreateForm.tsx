@@ -2,45 +2,51 @@
 
 import { useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
+import type { WorktreeCreateSource } from "@/lib/new-session-context";
 
-/**
- * A worktree menu's "New worktree…" body (components/ProjectWorktreePicker.tsx,
- * in the files tab and the bar above a fresh composer): a branch name and
- * Create. On a phone the sheet brings its own Cancel and title; in the files
- * tab's classic menu it shows under the list, as on main.
- */
+export type WorktreeCreateMode = "branch" | "pullRequest";
+
+/** The shared New worktree form in the Files picker and the fresh composer. */
 export function WorktreeCreateForm({
-  heading,
+  mode,
   busy,
   error,
   showCancel,
+  onChangeMode,
   onCreate,
   onCancel,
 }: {
-  heading: string | null;
+  mode: WorktreeCreateMode;
   busy: boolean;
   error: string | null;
   showCancel: boolean;
-  onCreate: (branch: string) => void;
+  onChangeMode: (mode: WorktreeCreateMode) => void;
+  onCreate: (source: WorktreeCreateSource) => void;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
   const [branch, setBranch] = useState("");
-  const trimmed = branch.trim();
+  const [url, setUrl] = useState("");
+  const fromPR = mode === "pullRequest";
+  const sourceText = fromPR ? url : branch;
+  const trimmed = sourceText.trim();
+  const label = t(fromPR ? "sidebar.githubPullRequestUrl" : "sidebar.branchName");
   const submit = () => {
-    if (trimmed && !busy) onCreate(trimmed);
+    if (trimmed && !busy) onCreate(fromPR ? { pullRequestUrl: trimmed } : { branch: trimmed });
   };
   return (
     <div className="sidebar-worktree-form">
-      {heading && <div className="sidebar-menu-header">{heading}</div>}
       <input
         className="sidebar-worktree-input"
         data-sidebar-menu-autofocus=""
-        value={branch}
+        type={fromPR ? "url" : "text"}
+        autoCapitalize="none"
+        spellCheck={false}
+        value={sourceText}
         readOnly={busy}
-        placeholder={t("sidebar.branchName")}
-        aria-label={t("sidebar.branchName")}
-        onChange={(event) => setBranch(event.target.value)}
+        placeholder={fromPR ? "https://github.com/owner/repo/pull/123" : label}
+        aria-label={label}
+        onChange={(event) => (fromPR ? setUrl : setBranch)(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== "Enter" || event.nativeEvent.isComposing || event.keyCode === 229) return;
           event.preventDefault();
@@ -58,6 +64,14 @@ export function WorktreeCreateForm({
         )}
       </div>
       {error && <div className="sidebar-worktree-error" role="alert">{error}</div>}
+      <button
+        type="button"
+        className="sidebar-worktree-cancel sidebar-worktree-source"
+        disabled={busy}
+        onClick={() => onChangeMode(fromPR ? "branch" : "pullRequest")}
+      >
+        {t(fromPR ? "sidebar.useBranchName" : "sidebar.createFromGitHubPR")}
+      </button>
     </div>
   );
 }

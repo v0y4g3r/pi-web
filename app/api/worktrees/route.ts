@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { existsSync } from "fs";
-import { addWorktree, findCurrentWorktreePath, listWorktrees, removeWorktree, resolveProject, WorktreeBranchInUseError, worktreeRemovalRequiresForce } from "@/lib/worktree";
+import { addPullRequestWorktree, addWorktree, findCurrentWorktreePath, listWorktrees, removeWorktree, resolveProject, WorktreeBranchInUseError, worktreeRemovalRequiresForce } from "@/lib/worktree";
+import { PullRequestWorktreeError } from "@/lib/github-pr-worktree";
 import { allowFileRoot, getAllowedFileRoots, isExistingFilePathAllowed, isFilePathAllowed } from "@/lib/file-access";
 import { projectIdentityKey } from "@/lib/project-identity";
 import { errorMessage } from "@/lib/errors";
@@ -57,28 +58,37 @@ export async function GET(req: Request) {
   }
 }
 
-// POST /api/worktrees  body: { cwd, branch }  →  { path, branch }
+// POST /api/worktrees  body: { cwd, branch } or { cwd, pullRequestUrl }  →  { path, branch }
 //   409 { code: "branch_in_use", branch, worktreePath } when another worktree has the branch,
 //   code "branch_worktree_missing" when that worktree's folder is gone (git worktree prune clears it)
 export async function POST(req: Request) {
   try {
-    const body = await req.json() as { cwd?: string; branch?: string };
-    if (!body.cwd || typeof body.cwd !== "string") {
+    const { cwd, branch, pullRequestUrl } = (await req.json() ?? {}) as { cwd?: unknown; branch?: unknown; pullRequestUrl?: unknown };
+    if (typeof cwd !== "string" || !cwd) {
       return NextResponse.json({ error: "cwd is required" }, { status: 400 });
     }
-    if (!body.branch || typeof body.branch !== "string") {
+    const denied = await checkCwdAllowed(cwd);
+    if (denied) return denied;
+    if (!existsSync(cwd)) {
+      return NextResponse.json({ error: `Directory does not exist: ${cwd}` }, { status: 400 });
+    }
+    if (pullRequestUrl !== undefined) {
+      if (typeof pullRequestUrl !== "string" || branch !== undefined) {
+        throw new PullRequestWorktreeError("invalid_pr_url", "Enter a GitHub pull request URL instead of a branch.");
+      }
+      return NextResponse.json(await addPullRequestWorktree(cwd, pullRequestUrl));
+    }
+    if (typeof branch !== "string" || !branch) {
       return NextResponse.json({ error: "branch is required" }, { status: 400 });
     }
-    const denied = await checkCwdAllowed(body.cwd);
-    if (denied) return denied;
-    if (!existsSync(body.cwd)) {
-      return NextResponse.json({ error: `Directory does not exist: ${body.cwd}` }, { status: 400 });
-    }
-
-    const result = await addWorktree(body.cwd, body.branch);
-    return NextResponse.json(result);
+    return NextResponse.json(await addWorktree(cwd, branch));
   } catch (error) {
     const message = errorMessage(error);
+    if (error instanceof PullRequestWorktreeError) {
+      return NextResponse.json({ error: message, code: error.code, worktreePath: error.worktreePath }, {
+        status: error.code === "gh_required" ? 503 : error.code === "pr_worktree_exists" ? 409 : 400,
+      });
+    }
     if (error instanceof WorktreeBranchInUseError) {
       return NextResponse.json(
         {

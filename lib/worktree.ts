@@ -1,5 +1,5 @@
 import { execFile } from "child_process";
-import { existsSync, mkdirSync, readFileSync, realpath, realpathSync } from "fs";
+import { existsSync, mkdirSync, readFileSync, realpath, realpathSync, rmdirSync } from "fs";
 import { access } from "fs/promises";
 import { basename, dirname, join, resolve } from "path";
 import { promisify } from "util";
@@ -7,6 +7,15 @@ import { allowFileRoot } from "./allowed-roots";
 import { projectGitEnvironment } from "./git-environment";
 import { samePath, toNativePath } from "./paths";
 import { errorMessage } from "./errors";
+import {
+  checkoutGitHubPullRequest,
+  matchesGitHubFetchRemote,
+  parseGitHubPullRequestUrl,
+  PR_CHECKOUT_TIMEOUT_MS,
+  pullRequestGitEnvironment,
+  PullRequestWorktreeError,
+  readGitHubPullRequest,
+} from "./github-pr-worktree";
 
 const execFileAsync = promisify(execFile);
 
@@ -57,13 +66,13 @@ export function invalidateProjectCache(): void {
   globalThis.__piProjectRefresh?.clear();
 }
 
-async function git(cwd: string, args: string[], timeoutMs = 10_000): Promise<string> {
+async function git(cwd: string, args: string[], timeoutMs = 10_000, env = projectGitEnvironment()): Promise<string> {
   const { stdout } = await execFileAsync("git", ["-C", cwd, ...args], {
     timeout: timeoutMs,
     maxBuffer: 1024 * 1024,
     // Pin the message locale so error-text matching (e.g. the dirty-worktree
     // detection in the DELETE route) works regardless of system language.
-    env: projectGitEnvironment(),
+    env,
   });
   return stdout.trim();
 }
@@ -443,6 +452,66 @@ export async function addWorktree(cwd: string, branch: string): Promise<{ path: 
   allowFileRoot(worktreePath);
   invalidateProjectCache();
   return { path: worktreePath, branch: trimmed };
+}
+
+function reservePullRequestCheckout(repoRoot: string, directory: string): string {
+  const baseDir = join(repoRoot, ".worktrees");
+  mkdirSync(baseDir, { recursive: true });
+  if (!samePath(realpathSync(baseDir), baseDir)) throw new Error(".worktrees must be a directory inside the repository, not a link.");
+  const path = join(baseDir, directory);
+  try {
+    // Git accepts an empty destination; reserve it so concurrent requests cannot own the same path.
+    mkdirSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    throw new PullRequestWorktreeError("pr_worktree_exists", `Destination already exists: ${path}`, path);
+  }
+  return path;
+}
+
+function retainedPullRequestCheckout(path: string): PullRequestWorktreeError {
+  return new PullRequestWorktreeError("pr_worktree_retained", `Could not check out the pull request. Inspect the retained worktree at ${path}.`, path);
+}
+
+async function registerPullRequestCheckout(repoRoot: string, path: string): Promise<void> {
+  try {
+    await git(repoRoot, ["worktree", "add", "--detach", "--", path, "HEAD"], PR_CHECKOUT_TIMEOUT_MS, pullRequestGitEnvironment());
+  } catch (error) {
+    // Only the empty reservation is ours to discard if Git didn't finish adding it.
+    try {
+      rmdirSync(path);
+    } catch (cleanupError) {
+      if ((cleanupError as NodeJS.ErrnoException).code !== "ENOENT") throw retainedPullRequestCheckout(path);
+    }
+    throw new Error(extractGitError(error));
+  }
+}
+
+export async function addPullRequestWorktree(cwd: string, url: string): Promise<{ path: string; branch: null }> {
+  const pr = parseGitHubPullRequestUrl(url);
+  const repoRoot = await getRepoRoot(cwd);
+  if (!samePath(repoRoot, realPathOrSelf(cwd))) throw new Error("Select the repository root to create a PR worktree.");
+  if (!matchesGitHubFetchRemote(await git(repoRoot, ["remote", "-v"]), pr.repository)) {
+    throw new PullRequestWorktreeError("pr_repository_mismatch", "The pull request's base repository must match a GitHub fetch remote of this project.");
+  }
+  const { directory, commit } = await readGitHubPullRequest(repoRoot, pr);
+  const path = reservePullRequestCheckout(repoRoot, directory);
+  await registerPullRequestCheckout(repoRoot, path);
+  try {
+    await checkoutGitHubPullRequest(path, pr);
+    if (await git(path, ["rev-parse", "HEAD"]) !== commit) {
+      throw new PullRequestWorktreeError("pr_checkout_failed", "The pull request changed during checkout. Try again.");
+    }
+  } catch (error) {
+    // Roll back only the checkout registered above and keep it if Git refuses removal.
+    await git(repoRoot, ["worktree", "remove", "--", path], 10_000, pullRequestGitEnvironment())
+      .catch(() => { throw retainedPullRequestCheckout(path); });
+    invalidateProjectCache();
+    throw error;
+  }
+  allowFileRoot(path);
+  invalidateProjectCache();
+  return { path, branch: null };
 }
 
 export async function removeWorktree(cwd: string, worktreePath: string, force = false, beforeRemove?: (path: string) => void): Promise<void> {

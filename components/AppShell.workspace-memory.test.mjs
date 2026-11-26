@@ -413,7 +413,7 @@ test("the bar of the new composer shows the bar's own move until the sidebar rep
     sidebarControlRef: {
       current: {
         startNewSessionIn: (target) => starts.push(target),
-        createWorktree: async (_project, branch) => ({ path: `/work/app-worktrees/${branch.replace("/", "-")}` }),
+        createWorktree: async (_project, { branch }) => ({ path: `/work/app-worktrees/${branch.replace("/", "-")}`, branch }),
       },
     },
     sidebarNewSessionContext: null,
@@ -432,7 +432,7 @@ test("the bar of the new composer shows the bar's own move until the sidebar rep
 
   // "New worktree…": the move keeps the branch it was created with, and the
   // first bar after it already lists that worktree as current.
-  const created = await context.bar.handleCreateNewSessionWorktree(app, "fix/login");
+  const created = await context.bar.handleCreateNewSessionWorktree(app, { branch: "fix/login" });
   context.bar.handlePickNewSessionContext({ cwd: created.path, projectKey: app.key, projectRoot: app.root }, "worktree");
   assert.equal(starts.length, 1);
   assert.equal(starts[0].carryComposer, true);

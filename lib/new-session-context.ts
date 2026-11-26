@@ -16,6 +16,10 @@ export interface WorktreeChoice {
   isMain: boolean;
 }
 
+export type WorktreeCreateSource = { branch: string } | { pullRequestUrl: string };
+export type WorktreeCreateResult = Pick<WorktreeChoice, "path" | "branch"> | { error: string };
+export type CreateProjectWorktree = (project: ProjectChoice, source: WorktreeCreateSource) => Promise<WorktreeCreateResult>;
+
 /** A project by its stable server key and its root (the `RecentProject` shape). */
 export interface ProjectChoice {
   key: string;

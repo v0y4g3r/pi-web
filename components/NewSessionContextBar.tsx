@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
-import type { NewSessionContext, NewSessionTarget, ProjectChoice } from "@/lib/new-session-context";
+import type { CreateProjectWorktree, NewSessionContext, NewSessionTarget } from "@/lib/new-session-context";
 import { focusIfLost } from "@/lib/stacked-dialog";
 import { ProjectWorktreePicker, type ProjectWorktreeControl, type ProjectWorktreePickerHandle } from "./ProjectWorktreePicker";
 
@@ -23,7 +23,7 @@ interface Props {
   /** "Open another project…": the folder picker, which hands its folder to `onPick`. */
   onOpenFolder: (opener: HTMLElement | null) => void;
   onRefreshWorktrees: () => void;
-  onCreateWorktree: (project: ProjectChoice, branch: string) => Promise<{ path: string } | { error: string }>;
+  onCreateWorktree: CreateProjectWorktree;
 }
 
 // The home folder the paths (the menus', a detached checkout's in the

@@ -65,6 +65,44 @@ export async function checkNewSessionWorktreeMenu(page, { base, fixture, wrap = 
   console.log(`PASS: the new-session worktree menu shows the full branch at ${width}px`);
 }
 
+export async function checkNewSessionFromPullRequest(page, { base, fixture, number, touch = false }) {
+  const { repo, worktree, prUrl, gitRead, headCommit } = fixture;
+  await page.goto(`${base}/?cwd=${encodeURIComponent(repo.root)}`, { waitUntil: "domcontentloaded" });
+  const draft = `Review PR #${number}`;
+  const input = page.locator("textarea.chat-input-textarea");
+  await input.fill(draft);
+  // Dismiss session completion for the literal PR number without changing the draft.
+  await input.press("Escape");
+  const picker = page.getByRole("group", { name: "New session location", exact: true });
+  await picker.getByTitle(`Worktree: ${repo.root}`, { exact: true }).click();
+  await page.getByRole("menuitem", { name: "New worktree…", exact: true }).click();
+  const fromPR = page.getByRole("button", { name: "Create from GitHub PR", exact: true });
+  const urlInput = page.getByRole("textbox", { name: "GitHub PR URL", exact: true });
+  if (touch) await fromPR.tap();
+  else {
+    const branchInput = page.getByRole("textbox", { name: "branch name", exact: true });
+    await branchInput.fill("review/follow-up");
+    await fromPR.click();
+    await urlInput.fill("https://github.com/upstream/project/issues/42");
+    await urlInput.press("Enter");
+    await page.getByRole("alert").filter({ hasText: "Enter a GitHub PR URL" }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("cwd"), repo.root, "a refusal leaves the composer in place");
+    await page.getByRole("button", { name: "Use a branch name", exact: true }).click();
+    assert.equal(await branchInput.inputValue(), "review/follow-up");
+    await fromPR.click();
+  }
+  assert.ok(await urlInput.evaluate((element) => element === document.activeElement), "switching source focuses the PR URL");
+  await urlInput.fill(`${prUrl(number)}/files#diff-e2e`);
+  if (touch) await page.getByRole("button", { name: "Create", exact: true }).tap();
+  else await urlInput.press("Enter");
+  const cwd = worktree(number);
+  await page.waitForURL((url) => url.searchParams.get("cwd") === cwd && !url.searchParams.has("session"));
+  await picker.getByTitle(`Worktree: ${cwd}`, { exact: true }).waitFor();
+  assert.equal(await input.inputValue(), draft, "the new composer carries the draft to the PR worktree");
+  assert.equal(gitRead(cwd, "rev-parse", "HEAD"), headCommit);
+  console.log(`PASS: new session starts in the PR checkout at ${page.viewportSize().width}px`);
+}
+
 export async function checkProjectNavigation({ browser, base, artifacts, fixture, otherSessionId, api, post }) {
   const initialSessions = (await api("/api/sessions")).sessions;
   const initialIds = initialSessions.map((session) => session.id).sort();

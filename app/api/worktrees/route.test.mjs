@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import test from "node:test";
 import { createJiti } from "jiti";
 import { scratchRepo } from "../../../lib/__fixtures__/scratch-git-repo.mjs";
+import { seedPullRequestWorktree } from "../../../lib/__fixtures__/github-pr-worktree.mjs";
 
 const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() } });
-const { DELETE } = await jiti.import("./route.ts");
+const { GET, POST, DELETE } = await jiti.import("./route.ts");
 const { allowFileRoot } = await jiti.import("../../../lib/allowed-roots.ts");
 
 function removeCheckout(cwd, path) {
@@ -55,4 +56,106 @@ test("checkout removal refuses active sessions below it, without treating a sibl
   assert.equal(existsSync(linked), false);
   assert.ok(existsSync(sibling));
   repo.git("show-ref", "--verify", "refs/heads/topic");
+});
+
+// POSIX test executable stands in for gh; don't rely on machine credentials.
+const needsCliFixture = { skip: process.platform === "win32" && "requires a POSIX executable fixture" };
+
+function pullRequestFixture(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pi-web-pr-worktree-route-")));
+  const previous = { PATH: process.env.PATH, PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR };
+  t.after(() => {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const fixture = seedPullRequestWorktree(dir);
+  process.env.PATH = fixture.pathEnv;
+  process.env.PI_CODING_AGENT_DIR = join(dir, "agent");
+  allowFileRoot(fixture.repo.root);
+  return { ...fixture, unapprovedCwd: dir };
+}
+
+function createCheckout(body) {
+  return POST(new Request("http://localhost/api/worktrees", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+}
+
+async function readCheckouts(cwd) {
+  const response = await GET(new Request(`http://localhost/api/worktrees?cwd=${encodeURIComponent(cwd)}`));
+  assert.equal(response.status, 200);
+  return (await response.json()).worktrees;
+}
+
+test("a fork PR checks out the exact head without switching branches or overwriting an existing worktree", needsCliFixture, async (t) => {
+  const { repo, branch, baseCommit, headCommit, prUrl, worktree, gitRead } = pullRequestFixture(t);
+  const hookMarker = "checkout-hook-ran";
+  writeFileSync(join(repo.root, ".git", "hooks", "post-checkout"), `#!/bin/sh\n: > ${hookMarker}\n`, { mode: 0o700 });
+  const pickerBody = { cwd: repo.root, pullRequestUrl: `${prUrl(42)}/files#diff-example` };
+  const response = await createCheckout(pickerBody);
+  assert.equal(response.status, 200);
+  const path = worktree(42);
+  assert.deepEqual(await response.json(), { path, branch: null });
+  assert.equal(gitRead(path, "rev-parse", "HEAD"), headCommit);
+  assert.equal(gitRead(repo.root, "branch", "--show-current"), branch);
+  assert.equal(gitRead(repo.root, "rev-parse", "HEAD"), baseCommit);
+  assert.ok(!existsSync(join(repo.root, hookMarker)) && !existsSync(join(path, hookMarker)), "PR creation skips checkout hooks");
+  assert.deepEqual(await readCheckouts(repo.root), [
+    { path: repo.root, branch, isMain: true },
+    { path, branch: null, isMain: false },
+  ]);
+
+  const draftPath = join(path, "review-notes.txt");
+  writeFileSync(draftPath, "My local changes\n");
+  const collision = await createCheckout(pickerBody);
+  assert.equal(collision.status, 409);
+  assert.equal((await collision.json()).worktreePath, path);
+  assert.equal(readFileSync(draftPath, "utf8"), "My local changes\n");
+});
+
+test("an invalid or unrelated PR URL cannot create a checkout", needsCliFixture, async (t) => {
+  const { repo, prUrl, unapprovedCwd } = pullRequestFixture(t);
+  for (const [body, status, code] of [
+    [{ cwd: unapprovedCwd, pullRequestUrl: prUrl(42) }, 403, undefined],
+    [{ cwd: repo.root, pullRequestUrl: "https://github.com.example.invalid/upstream/project/pull/42" }, 400, "invalid_pr_url"],
+    [{ cwd: repo.root, pullRequestUrl: "https://github.com/other/project/pull/42" }, 400, "pr_repository_mismatch"],
+  ]) {
+    const response = await createCheckout(body);
+    assert.equal(response.status, status, JSON.stringify(body));
+    assert.equal((await response.json()).code, code);
+  }
+  assert.equal(existsSync(join(repo.root, ".worktrees")), false);
+});
+
+test("a failed or mismatched PR checkout removes the new worktree without exposing gh stderr", needsCliFixture, async (t) => {
+  const { repo, branch, prUrl, worktree } = pullRequestFixture(t);
+  for (const number of [43, 44]) {
+    const response = await createCheckout({ cwd: repo.root, pullRequestUrl: prUrl(number) });
+    assert.equal(response.status, 400);
+    const failure = await response.json();
+    assert.equal(failure.code, "pr_checkout_failed");
+    assert.doesNotMatch(failure.error, /synthetic credential/);
+    assert.equal(existsSync(worktree(number)), false);
+  }
+  assert.deepEqual(await readCheckouts(repo.root), [{ path: repo.root, branch, isMain: true }]);
+});
+
+test("the PR form reports that gh is required without creating a worktree", needsCliFixture, async (t) => {
+  const { repo, prUrl, unapprovedCwd } = pullRequestFixture(t);
+  const git = process.env.PATH.split(delimiter).map((bin) => join(bin, "git")).find(existsSync);
+  assert.ok(git, "the test runner has Git");
+  const gitOnly = join(unapprovedCwd, "git-only");
+  mkdirSync(gitOnly);
+  symlinkSync(realpathSync(git), join(gitOnly, "git"));
+  process.env.PATH = gitOnly;
+
+  const response = await createCheckout({ cwd: repo.root, pullRequestUrl: prUrl(42) });
+  assert.equal(response.status, 503);
+  assert.equal((await response.json()).code, "gh_required");
+  assert.equal(existsSync(join(repo.root, ".worktrees")), false);
 });

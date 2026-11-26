@@ -6,16 +6,19 @@ import {
   currentWorktreeOf,
   describeProjectChoices,
   projectChoices,
+  type CreateProjectWorktree,
   type NewSessionTarget,
   type ProjectChoice,
   type ProjectWorktreeContext,
   type WorktreeChoice,
+  type WorktreeCreateResult,
+  type WorktreeCreateSource,
 } from "@/lib/new-session-context";
 import { projectNameOf } from "@/lib/session-tree";
 import { ActivitySummary } from "./SessionTree";
 import { SidebarMenu, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
 import { BranchIcon, ChevronIcon, FolderIcon, FolderPlusIcon, PlusIcon, TrashIcon } from "./SidebarIcons";
-import { WorktreeCreateForm } from "./WorktreeCreateForm";
+import { WorktreeCreateForm, type WorktreeCreateMode } from "./WorktreeCreateForm";
 import { errorMessage } from "@/lib/errors";
 
 /** The picker's two controls. A pick names the one it came from. */
@@ -33,7 +36,7 @@ export interface ProjectWorktreePickerHandle {
 }
 
 type MenuBody =
-  | { kind: "create"; busy: boolean; error: string | null }
+  | { kind: "create"; mode: WorktreeCreateMode; busy: boolean; error: string | null }
   /** A removal that needs an answer: a checkout with changes (force?), or one that failed. */
   | { kind: "remove"; worktree: WorktreeChoice; dirty: boolean; busy: boolean; error: string | null };
 
@@ -85,7 +88,7 @@ interface Props {
   /** "Open another project…": the folder picker. Focus goes back to `opener` when nothing moves. */
   onOpenFolder: (opener: HTMLElement | null) => void;
   onRefreshWorktrees: () => void;
-  onCreateWorktree: (project: ProjectChoice, branch: string) => Promise<{ path: string } | { error: string }>;
+  onCreateWorktree: CreateProjectWorktree;
   /** Given, each linked checkout has a remove button (the files tab). */
   onRemoveWorktree?: (project: ProjectChoice, path: string, force: boolean) => Promise<WorktreeRemoval>;
 }
@@ -300,17 +303,19 @@ export function ProjectWorktreePicker({
     setMenu((state) => (state?.kind === "worktree" ? { ...state, id, body, removing: false } : state));
   };
 
-  const createWorktree = async (branch: string) => {
+  const showCreateForm = (mode: WorktreeCreateMode) => showBody({ kind: "create", mode, busy: false, error: null });
+
+  const createWorktree = async (source: WorktreeCreateSource) => {
     const state = menuRef.current;
-    if (!state || state.body?.kind !== "create" || !project) return;
-    const { id } = state;
+    if (!state || state.body?.kind !== "create" || state.body.busy || !project) return;
+    const { id, body } = state;
     const setForm = (busy: boolean, error: string | null) => {
-      updateMenu(id, (menuState) => ({ ...menuState, body: { kind: "create", busy, error } }));
+      updateMenu(id, (menuState) => ({ ...menuState, body: { ...body, busy, error } }));
     };
     setForm(true, null);
-    let result: { path: string } | { error: string };
+    let result: WorktreeCreateResult;
     try {
-      result = await onCreateWorktree(project, branch);
+      result = await onCreateWorktree(project, source);
     } catch (e) {
       result = { error: errorMessage(e) };
     }
@@ -443,12 +448,23 @@ export function ProjectWorktreePicker({
       icon: <PlusIcon size={13} />,
       onSelect: ({ keepOpen }) => {
         keepOpen();
-        showBody({ kind: "create", busy: false, error: null });
+        showCreateForm("branch");
       },
     } satisfies SidebarMenuItem]),
   ];
 
   const body = menu?.kind === "worktree" ? menu.body : null;
+  const createForm = body?.kind === "create" ? (
+    <WorktreeCreateForm
+      mode={body.mode}
+      busy={body.busy}
+      error={body.error}
+      showCancel={classic}
+      onChangeMode={showCreateForm}
+      onCreate={(source) => { void createWorktree(source); }}
+      onCancel={() => showBody(null)}
+    />
+  ) : null;
   let menuTitle = "";
   let menuItems: SidebarMenuItem[] | undefined;
   // The form or question in place of the list, as one child that is null for
@@ -459,32 +475,14 @@ export function ProjectWorktreePicker({
   if (classic && menu?.kind === "worktree") {
     menuTitle = t("sidebar.switchWorktree");
     menuItems = worktreeItems();
-    if (body?.kind === "create") {
-      menuFooter = (
-        <WorktreeCreateForm
-          heading={null}
-          busy={body.busy}
-          error={body.error}
-          showCancel
-          onCreate={(branch) => { void createWorktree(branch); }}
-          onCancel={() => showBody(null)}
-        />
-      );
+    if (createForm) {
+      menuFooter = createForm;
     } else if (body?.kind === "remove" && body.error) {
       menuFooter = <div className="sidebar-worktree-error" role="alert">{body.error}</div>;
     }
-  } else if (body?.kind === "create") {
+  } else if (createForm) {
     menuTitle = newWorktreeTitle;
-    menuBody = (
-      <WorktreeCreateForm
-        heading={mobile ? null : menuTitle}
-        busy={body.busy}
-        error={body.error}
-        showCancel={!mobile}
-        onCreate={(branch) => { void createWorktree(branch); }}
-        onCancel={closeMenu}
-      />
-    );
+    menuBody = createForm;
   } else if (body?.kind === "remove") {
     menuTitle = t("sidebar.removeWorktreeHeading", { name: worktreeLabel(body.worktree) });
     menuBody = (
@@ -593,7 +591,7 @@ export function ProjectWorktreePicker({
         fitLabels={inline && menu?.kind === "worktree"}
         classic={classic}
         footer={menuFooter}
-        focusKey={body ? `${body.kind}:${body.kind === "remove" && body.dirty}` : "list"}
+        focusKey={!body ? "list" : body.kind === "create" ? body.mode : `remove:${body.dirty}`}
       >
         {menuBody}
       </SidebarMenu>

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -29,7 +29,8 @@ import { checkFilesPlacement, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionListKeyboard } from "./session-list-keyboard.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkSessionTransport } from "./session-transport.mjs";
-import { checkNewSessionWorktreeMenu, checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
+import { checkNewSessionFromPullRequest, checkNewSessionWorktreeMenu, checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
+import { seedPullRequestWorktree } from "../lib/__fixtures__/github-pr-worktree.mjs";
 import { checkDirtySessionWorktree, checkSessionWorktreeCleanup, seedSessionWorktreeCleanup } from "./session-worktree-cleanup.mjs";
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
@@ -177,6 +178,7 @@ try {
   ]);
 
   const projectNavigation = createProjectNavigationFixtures({ agentDir, sessionDir, timestamp });
+  const pullRequest = process.platform === "win32" ? null : seedPullRequestWorktree(realpathSync(agentDir));
   const directoryPicker = createDirectoryPickerFixtures(agentDir);
   const missingCwdFork = createMissingCwdForkFixtures({ agentDir, sessionDir, timestamp });
   const gitCompare = createGitCompareFixtures(agentDir);
@@ -200,7 +202,13 @@ try {
   const base = `http://127.0.0.1:${port}`;
   server = spawn(process.execPath, [join(root, "node_modules/next/dist/bin/next"), mode, "-H", "127.0.0.1", "-p", String(port)], {
     cwd: root,
-    env: { ...process.env, PI_CODING_AGENT_DIR: agentDir, PI_WEB_PASSWORD: "", NEXT_TELEMETRY_DISABLED: "1" },
+    env: {
+      ...process.env,
+      ...(pullRequest ? { PATH: pullRequest.pathEnv } : {}),
+      PI_CODING_AGENT_DIR: agentDir,
+      PI_WEB_PASSWORD: "",
+      NEXT_TELEMETRY_DISABLED: "1",
+    },
     stdio: ["ignore", "pipe", "pipe"],
   });
   server.once("error", (error) => { serverError = error; });
@@ -301,6 +309,7 @@ try {
   await context.tracing.start({ screenshots: true, snapshots: true });
   page = await context.newPage();
   await checkNewSessionWorktreeMenu(page, { base, fixture: projectNavigation, wrap: true });
+  if (pullRequest) await checkNewSessionFromPullRequest(page, { base, fixture: pullRequest, number: 41, touch: true });
   await checkSessionListKeyboard(page, { base, sessionId: BRANCH });
   await checkTouchQuoteSelection(page, { base, sessionId: BRANCH });
   await checkOpenAgentTabInMain(page, {
@@ -327,6 +336,7 @@ try {
   await context.tracing.start({ screenshots: true, snapshots: true });
   page = await context.newPage();
   await checkNewSessionWorktreeMenu(page, { base, fixture: projectNavigation });
+  if (pullRequest) await checkNewSessionFromPullRequest(page, { base, fixture: pullRequest, number: 42 });
   await checkSessionListKeyboard(page, { base, sessionId: BRANCH });
   await checkGitCompare(page, { base, fixture: gitCompare });
   await checkFocusedModelShortcut(page, { base, sessionId: BRANCH });

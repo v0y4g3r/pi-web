@@ -776,8 +776,13 @@ html[data-keyboard-open] .sidebar-sheet {
   cursor: pointer;
 }
 
-.sidebar-worktree-cancel:hover {
+.sidebar-worktree-cancel:not(:disabled):hover {
   background: var(--bg-hover);
+}
+
+.sidebar-worktree-source {
+  width: 100%;
+  margin-top: 6px;
 }
 
 .sidebar-worktree-create {
@@ -796,7 +801,8 @@ html[data-keyboard-open] .sidebar-sheet {
 }
 
 .sidebar-worktree-create:disabled,
-.sidebar-worktree-force:disabled {
+.sidebar-worktree-force:disabled,
+.sidebar-worktree-source:disabled {
   cursor: not-allowed;
   opacity: 0.65;
 }

@@ -76,6 +76,7 @@ import {
   withProjectAlias,
   type NewSessionContext,
   type NewSessionOptions,
+  type CreateProjectWorktree,
   type NewSessionTarget,
   type ProjectChoice,
   type WorktreeChoice,
@@ -320,7 +321,7 @@ export interface SessionSidebarControl {
   /** Lists the worktrees of the sidebar's cwd again (the composer's worktree menu opening). */
   refreshWorktrees(): void;
   /** Creates a worktree of `project` and lists it at once; the caller starts the session in it. */
-  createWorktree(project: ProjectChoice, branch: string): Promise<{ path: string } | { error: string }>;
+  createWorktree: CreateProjectWorktree;
   /** Opens a listed session as picking it from the list does (a side chat as
    *  its parent's tab, as a search hit opens it); false when it is not listed. */
   openSession(sessionId: string): boolean;
@@ -1576,26 +1577,26 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   // Both pickers create through here: the worktree is listed at once, so
   // projectFor() keeps it in the project before the refetch lands, and
   // listed even when nobody moves there. The picker moves there itself.
-  const createWorktree = useCallback(async (project: ProjectChoice, branch: string): Promise<{ path: string } | { error: string }> => {
+  const createWorktree = useCallback<CreateProjectWorktree>(async (project, source) => {
     try {
       const res = await fetch("/api/worktrees", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cwd: project.root, branch }),
+        body: JSON.stringify({ cwd: project.root, ...source }),
       });
-      const data = await res.json().catch(() => ({})) as { path?: string; error?: string; code?: string; branch?: string; worktreePath?: string };
-      if (!res.ok || data.error || !data.path) {
-        const failure = worktreeCreateFailure(data, res.status);
-        return "key" in failure
-          ? { error: t(failure.key, { ...failure.params, path: shortenPath(failure.params.path) }) }
-          : failure;
+      const checkout = await res.json().catch(() => ({})) as { path?: string; error?: string; code?: string; branch?: string | null; worktreePath?: string };
+      if (!res.ok || checkout.error || !checkout.path || checkout.branch === undefined) {
+        const failure = worktreeCreateFailure(checkout, res.status);
+        if ("error" in failure) return failure;
+        const { key, params } = failure;
+        return { error: t(key, params?.path ? { ...params, path: shortenPath(params.path) } : params) };
       }
-      const path = data.path;
+      const { path, branch } = checkout;
       setWorktreeState((prev) => (prev && prev.projectKey === project.key && !prev.worktrees.some((worktree) => worktree.path === path)
         ? { ...prev, worktrees: [...prev.worktrees, { path, branch, isMain: false }] }
         : prev));
       setWtRefreshKey((k) => k + 1);
-      return { path };
+      return { path, branch };
     } catch (e) {
       return { error: errorMessage(e) };
     }
