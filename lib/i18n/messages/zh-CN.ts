@@ -815,6 +815,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.toolCalls": "次工具调用",
     "chat.turnDuration": "耗时 {time}",
     "chat.firstTokenLatency": "首 Token 延迟（TTFT），由 pi 测量：{ms} ms",
+  "chat.markdownSource": "Markdown 原文",
     "chat.viewFullOutput": "查看完整输出",
     "chat.loadingFullOutput": "加载中…",
     "chat.downloadFullOutput": "下载完整输出",

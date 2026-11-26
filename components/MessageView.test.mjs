@@ -93,6 +93,20 @@ test("streaming headers preserve counts and speed without showing empty metrics"
   assert.match(renderMessage(message, { isStreaming: true }), /Estimated token count while streaming/);
 });
 
+test("offers Markdown source only for completed assistant replies with text", () => {
+  const content = [{ type: "text", text: "**Answer**" }];
+  const rendered = renderMessage({ role: "assistant", content });
+  assert.match(rendered, /<strong>Answer<\/strong>/);
+  assert.match(rendered, /aria-pressed="false"[^>]*>Markdown source<\/button>/);
+  for (const html of [
+    renderMessage({ role: "assistant", content }, { isStreaming: true }),
+    renderMessage({ role: "assistant", content: [{ type: "thinking", thinking: "Reasoning only" }] }),
+    renderMessage({ role: "user", content: "**Question**" }),
+  ]) {
+    assert.doesNotMatch(html, /Markdown source/);
+  }
+});
+
 test("shows latency without a TTFT prefix after t/s and retains it on completed replies", () => {
   for (const [firstTokenMs, label] of [[0, "0ms"], [850, "850ms"], [999, "999ms"], [1000, "1.00s"], [1234, "1.23s"], [123456, "123.46s"]]) {
     const header = renderToStaticMarkup(React.createElement(

@@ -126,16 +126,17 @@ function formatMessageBytes(n: number): string {
  */
 function SafeMarkdownBody({ children, className, maxHeight, ...props }: React.ComponentProps<typeof MarkdownBody> & { maxHeight?: number }) {
   const { t } = useI18n();
-  const [showRaw, setShowRaw] = useState(false);
+  const [revealed, setRevealed] = useState(false);
 
   if (children.length <= MAX_MARKDOWN_CHARS) {
     const body = <MarkdownBody className={className} {...props}>{children}</MarkdownBody>;
     return maxHeight === undefined ? body : <div style={{ maxHeight, overflowY: "auto", minWidth: 0 }}>{body}</div>;
   }
-  if (!showRaw) {
+  if (!revealed) {
     return (
       <button
-        onClick={() => setShowRaw(true)}
+        type="button"
+        onClick={() => setRevealed(true)}
         style={{
           display: "block",
           width: "100%",
@@ -154,21 +155,18 @@ function SafeMarkdownBody({ children, className, maxHeight, ...props }: React.Co
       </button>
     );
   }
+  return <MessageMarkdownSource className={className} maxHeight={maxHeight}>{children}</MessageMarkdownSource>;
+}
+
+function MessageMarkdownSource({ children, className, maxHeight }: { children: string; className?: string; maxHeight?: number }) {
+  const heightLimit = maxHeight ?? (children.length > MAX_MARKDOWN_CHARS ? 420 : undefined);
   return (
-    <div className={className} style={{ maxHeight: maxHeight ?? 420, overflow: "auto", fontSize: "calc(12px + var(--chat-font-size-offset, 0px))", lineHeight: 1.5 }}>
-      <pre
-        style={{
-          margin: 0,
-          padding: "8px 10px",
-          whiteSpace: "pre-wrap",
-          wordBreak: "break-word",
-          fontFamily: "var(--font-mono)",
-          color: "var(--text-muted)",
-        }}
-      >
-        {children}
-      </pre>
-    </div>
+    <pre
+      className={className ? `message-markdown-source ${className}` : "message-markdown-source"}
+      style={heightLimit === undefined ? undefined : { maxHeight: heightLimit, overflow: "auto" }}
+    >
+      {children}
+    </pre>
   );
 }
 
@@ -620,11 +618,12 @@ function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forkEntryI
   );
 }
 
-export function AssistantMessageHeader({ modelName, estimatedTokens = 0, tps = null, firstTokenMs }: {
+export function AssistantMessageHeader({ modelName, estimatedTokens = 0, tps = null, firstTokenMs, headerAction }: {
   modelName?: string;
   estimatedTokens?: number;
   tps?: number | null;
   firstTokenMs?: number;
+  headerAction?: ReactNode;
 }) {
   const { t } = useI18n();
   const latencyMs = recordedFirstTokenMs(firstTokenMs);
@@ -656,6 +655,7 @@ export function AssistantMessageHeader({ modelName, estimatedTokens = 0, tps = n
           {latencyMs < 1000 ? `${Math.round(latencyMs)}ms` : `${(latencyMs / 1000).toFixed(2)}s`}
         </span>
       )}
+      {headerAction}
     </div>
   );
 }
@@ -709,6 +709,7 @@ function AssistantMessageView({
   const aborted = isAssistantAborted(message, { isStreaming });
   const truncated = isAssistantTruncated(message, { isStreaming });
   const unansweredTruncation = truncated && !hasAssistantAnswer(message);
+  const [showSource, setShowSource] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [copied, setCopied] = useState(false);
   const streamStartRef = useRef<StreamRateStart | null>(null);
@@ -857,13 +858,23 @@ function AssistantMessageView({
         estimatedTokens={isStreaming ? Math.round(estimatedTokens) : 0}
         tps={isStreaming ? tps : null}
         firstTokenMs={message.firstTokenMs}
+        headerAction={!isStreaming && textContent.trim() ? (
+          <button
+            type="button"
+            className="assistant-source-toggle"
+            aria-pressed={showSource}
+            onClick={() => setShowSource((current) => !current)}
+          >
+            {t("chat.markdownSource")}
+          </button>
+        ) : undefined}
       />
 
       <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {/* Not keyed by the entry id: a message of this run gets one when the file is
             read again, and its blocks keep their state across that read (#1184). */}
         {blockItems.map(({ block, originalIndex }) => (
-          <BlockView key={originalIndex} block={block} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
+          <BlockView key={originalIndex} block={block} showSource={showSource} searchTarget={block === searchBlock} toolResults={toolResults} toolsNotRun={aborted || providerError !== null} isStreaming={isStreaming} streamingDuration={streamingDurations.get(originalIndex) ?? (block.type === "thinking" ? thinkingDurationFromFile : undefined)} toolCallDurations={toolCallDurations} toolClocks={toolClocks} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} sessionId={sessionId} entryId={entryId} blockIndex={originalIndex} />
         ))}
       </div>
 
@@ -989,9 +1000,9 @@ function AssistantMessageView({
   );
 }
 
-function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolClocks, cwd, onOpenFile, onOpenSubagent, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
+function BlockView({ block, showSource, searchTarget, toolResults, toolsNotRun, isStreaming, streamingDuration, toolCallDurations, toolClocks, cwd, onOpenFile, onOpenSubagent, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; showSource: boolean; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; toolsNotRun?: boolean; isStreaming?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; toolClocks?: ToolClocks; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSubagent?: (sessionId: string, label: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
   if (block.type === "text") {
-    return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
+    return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block} showSource={showSource} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
   if (block.type === "thinking") {
     return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
@@ -1005,10 +1016,12 @@ function BlockView({ block, searchTarget, toolResults, toolsNotRun, isStreaming,
   return null;
 }
 
-function TextBlock({ block, isStreaming, cwd, onOpenFile }: { block: TextContent; isStreaming?: boolean; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void }) {
-  // pi's TUI hands the text to the terminal, which draws a model's escape sequences as styling;
-  // a browser would show them as raw "[38;5;5m" (#1753).
-  return <SafeMarkdownBody isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile}>{stripAnsi(block.text)}</SafeMarkdownBody>;
+function TextBlock({ block, showSource, isStreaming, cwd, onOpenFile }: { block: TextContent; showSource: boolean; isStreaming?: boolean; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void }) {
+  // pi's TUI draws a model's escape sequences as styling; they're not Markdown (#1753).
+  const text = stripAnsi(block.text);
+  return showSource
+    ? <MessageMarkdownSource>{text}</MessageMarkdownSource>
+    : <SafeMarkdownBody isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile}>{text}</SafeMarkdownBody>;
 }
 
 // A model looping in its thinking can write megabytes. As one text node, every

@@ -108,6 +108,9 @@ Both ends of the subtraction must be pi's times, and the browser's clock can dif
 ## A reply's usage line (`formatUsage()`, `components/MessageView.tsx`)
 The line under a response is pi's TUI footer for that one response: `↑1.2k ↓567 R8.9k W12 $0.0036`, zero counts left out, counts through `formatNoticeTokens()` (the footer's `formatTokens()`, pinned by `lib/transcript-notices.test.mjs`), then the turn's time after ` · `. The arrows and letters are the TUI's, so there is nothing to translate; no click-through details or output speed: the TUI has neither.
 
+## Assistant reply source (`components/MessageView.tsx`)
+A completed reply with text starts rendered and can switch to **Markdown source** from its header. The choice belongs to that reply's view. It replaces only the text blocks with plain, wrapped text from the same blocks, before Markdown parsing and with the same terminal escape stripping as Copy. Thinking, tool results and usage keep their own views. The oversized-content fallback still caps the plain-text box and never parses the oversized block.
+
 ## A user bubble never scrolls as a whole (`UserMessageView`, `components/MessageView.tsx`)
 A bubble reads, in order: its images, the invoked skill, then the user's text split at its quoted sessions. A skill and a quoted session are the same `ExpandableBlock` (`components/ExpandableBlock.tsx`): one line (a label, a title, details) that a click anywhere on it expands, except on a link the title brings. pi's TUI shows a skill that way, `[skill] name` expanding to the text inside the envelope (`SkillInvocationMessageComponent`), with the arguments shown as the user's message (`parseSkillExpansion()` in `lib/slash-display.ts`). Copy and Edit still take the message back as the `/skill:name args` command.
 

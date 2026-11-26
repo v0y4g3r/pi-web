@@ -19,6 +19,7 @@ import { checkSubagentUnread, seedSubagentUnread } from "./subagent-unread.mjs";
 import { checkTouchQuoteSelection } from "./quote-selection.mjs";
 import { checkGitCompare, createGitCompareFixtures } from "./git-compare.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
+import { checkAssistantMarkdownSource } from "./assistant-markdown-source.mjs";
 import { checkStreamingMetrics } from "./streaming-metrics.mjs";
 import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelOrder } from "./model-order.mjs";
@@ -139,6 +140,7 @@ try {
     ]),
   ];
   Object.assign(richEntries.at(-1).message, { provider: "test", model: "E2E Model" });
+  const richMarkdown = richEntries.at(-1).message.content.at(-1).text;
   writeSession(RICH, richEntries);
   writeSession(CODE_BACKGROUND, [
     message("user", null, "user", "E2E code background"),
@@ -302,6 +304,16 @@ try {
     base, parentId: sideChatUnread.parentId, memberId: sideChatUnread.sideId,
     memberTitle: "Background side chat", message: "Side chat question",
   });
+  await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Agents", exact: true }).click();
+  const sideFork = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/sessions/${RICH}/fork`);
+  await page.getByRole("button", { name: "New side chat", exact: true }).click();
+  const { session: markdownSide } = await (await sideFork).json();
+  try {
+    await checkAssistantMarkdownSource(page.locator("#file-panel"), { markdown: richMarkdown, touch: true });
+  } finally {
+    await deleteSession(markdownSide.id);
+  }
   await context.tracing.stop();
   await context.close();
   context = undefined;
@@ -321,6 +333,8 @@ try {
   });
   await checkSubagentUnread(page, { base, fixture: subagentUnread });
   await checkSideChatUnread(page, { base, fixture: sideChatUnread });
+  await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
+  await checkAssistantMarkdownSource(page, { markdown: richMarkdown });
   await context.tracing.stop();
   await context.close();
   context = undefined;
