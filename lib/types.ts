@@ -396,7 +396,7 @@ export interface SessionInfo {
         /** Persisted result, separate from the live status used by the switcher. */
         result?: { completedAt: string; status: "completed" | "failed" | "aborted" };
       }
-    | { kind: "side"; parentSessionId: string };
+    | { kind: "side"; parentSessionId: string; lastReplyAt?: string };
   /** Main repo root shared by all worktrees of this cwd (cwd itself for non-git dirs).
    *  Always set by the server; optional because the client builds transient
    *  SessionInfo objects before the first refresh. Fall back to cwd. */

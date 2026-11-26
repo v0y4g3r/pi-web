@@ -618,7 +618,7 @@ const SessionRowView = memo(function SessionRowView({
 
   // A family can have a new result while another member is still active.
   // Keep the unread dot beside the awaiting or running indicator in that case.
-  const showUnread = status.unreadSubagent !== null || (status.unread && !status.awaiting && !status.running);
+  const showUnread = status.unreadMember !== null || (status.unread && !status.awaiting && !status.running);
   // An archived row shows its family's time like every row, never the archive
   // time: an old session archived today read as "just now" (#1351).
   // Nothing sits before the title, so it gets the room.
@@ -642,7 +642,7 @@ const SessionRowView = memo(function SessionRowView({
     meta = formatShortRelativeTime(family.latestModified, locale, nowDate);
   }
   if (showUnread) {
-    const problem = status.unreadSubagent === "problem";
+    const problem = status.unreadMember === "problem";
     const label = t(problem ? "sidebar.unreadSubagentProblem" : "sidebar.newSessionActivity");
     const title = problem ? label : t("sidebar.newActivity");
     meta = <>{meta}<span className={problem ? "session-tree-unread is-problem" : "session-tree-unread"} role="img" aria-label={label} /></>;

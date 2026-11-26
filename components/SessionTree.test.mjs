@@ -102,7 +102,7 @@ function sessionRow(root, { context = "group", status = {}, rowProject = project
     family: { root, subagents: [], latestModified: root.modified },
     context,
     project: rowProject,
-    status: { running: false, awaiting: false, unread: false, unreadSubagent: null, selected: false, transient: false, ...status },
+    status: { running: false, awaiting: false, unread: false, unreadMember: null, selected: false, transient: false, ...status },
   };
 }
 

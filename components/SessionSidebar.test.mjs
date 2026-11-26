@@ -110,7 +110,7 @@ test("subagents fold into their main session row, which carries their running, u
   }));
   const sessionRows = rows.filter((row) => row.kind === "session");
   assert.deepEqual(sessionRows.map((row) => row.family.root.id), ["main"]);
-  assert.deepEqual(sessionRows[0].status, { running: true, awaiting: false, unread: true, unreadSubagent: "activity", selected: true, transient: false });
+  assert.deepEqual(sessionRows[0].status, { running: true, awaiting: false, unread: true, unreadMember: "activity", selected: true, transient: false });
 });
 
 test("a queued child makes its family active without a running wrapper", () => {

@@ -69,6 +69,8 @@ Coverage:
 - New child results appear beside the running indicator. A failure takes
   priority in red; viewing that child leaves a blue dot for the unread
   success. Opening the parent does not clear either result.
+- A side chat's reply finished in the background leaves a blue dot after the
+  spinner stops. Reopening the side chat clears it; opening the parent does not.
 - Ctrl+L follows focus between the main chat and an open side chat (including
   its tab), and opens only that chat's model picker.
 - The model picker, with a synthetic catalog: on a phone, a simulated keyboard

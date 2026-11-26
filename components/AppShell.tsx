@@ -1822,7 +1822,7 @@ export function AppShell() {
       <SessionSidebar
         selectedSessionId={selectedSession?.id ?? null}
         mainChatVisible={!rightPanelFullWidth && !(isMobile && rightPanelOpen)}
-        visibleSubagentTabId={rightPanelOpen && !activeAgentTab?.side ? activeAgentTab?.sessionId : undefined}
+        visibleMemberTabId={rightPanelOpen ? activeAgentTab?.sessionId : undefined}
         onSelectSession={handleSelectSession}
         onSelectSideChat={handleSelectSideChat}
         onNewSession={handleNewSession}

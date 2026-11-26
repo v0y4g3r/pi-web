@@ -275,7 +275,11 @@ function mapScannedSession(
             ? { result: { completedAt: subagent.completedAt, status: subagent.status } } : {}),
         } }
       : side
-        ? { relation: { kind: "side" as const, ...side } }
+        ? { relation: {
+            kind: "side" as const,
+            ...side,
+            ...(scanned.lastSideReplyAt !== undefined ? { lastReplyAt: scanned.lastSideReplyAt } : {}),
+          } }
         : scanned.parentSessionPath
           ? { relation: { kind: "fork" as const, ...(originSessionId ? { originSessionId } : {}) } }
           : {}),

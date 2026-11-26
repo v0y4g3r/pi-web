@@ -91,13 +91,13 @@ import {
   createServerClock,
   isMarkRead,
   manualMarkTime,
-  markSubagentResult,
+  markMemberResult,
+  memberResultTime,
   needsRead,
-  newSubagentResults,
+  newMemberResults,
   parseUnreadMarks,
   sameMarksOr,
   serializeUnreadMarks,
-  subagentResultTime,
   unreadIdsOf,
   unreadProblemIdsOf,
   UNREAD_SESSIONS_STORAGE_KEY,
@@ -241,7 +241,7 @@ export interface SelectSessionOptions {
 interface Props {
   selectedSessionId: string | null;
   mainChatVisible?: boolean;
-  visibleSubagentTabId?: string;
+  visibleMemberTabId?: string;
   onSelectSession: (session: SessionInfo, isRestore?: boolean, entryId?: string, blockIndex?: number, options?: SelectSessionOptions) => void;
   /** The row menu's "Insert into chat": the session joins the open composer as a chip. */
   onInsertSessionReference?: (session: SessionInfo) => void;
@@ -584,7 +584,7 @@ function buttonAnchor(element: HTMLElement, align: "start" | "end"): SidebarMenu
   return { kind: "rect", rect: { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }, align };
 }
 
-export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visibleSubagentTabId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
+export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visibleMemberTabId, onSelectSession, onSelectSideChat, onNewSession, controlRef, onNewSessionContextChange, initialSessionId, initialSessionLinked, skipInitialProjectSelection, onInitialRestoreDone, refreshKey, onSessionDeleted, selectedCwd: selectedCwdProp, onCwdChange, onOpenFile, onFileEntryMoved, onFileEntryDeleted, onOpenTerminal, explorerRefreshKey, onExplorerRefresh, onAtMention, onAtMentions, onInsertSessionReference, onBackgroundTaskDone, hiddenFinishedSessionIds, onRunningSessionIdsChange, onSessionsChange }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   // The session list's touch layout (tall rows, ⋯ always shown) follows a
@@ -637,8 +637,8 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   const [subagentsActiveSessionIds, setSubagentsActiveSessionIds] = useState<Set<string>>(() => new Set());
   // This browser's unread markers, each dated on the server's clock (lib/unread-markers.ts).
   const [unreadMarks, setUnreadMarks] = useState(loadUnreadMarks);
-  const subagentResultBaselineRef = useRef<number | null>(null);
-  const observedSubagentResultsRef = useRef(new Map<string, number>());
+  const memberResultBaselineRef = useRef<number | null>(null);
+  const observedMemberResultsRef = useRef(new Map<string, number>());
   const previousRunningSessionIdsRef = useRef<Set<string>>(new Set());
   const previousActiveSessionIdsRef = useRef<Set<string>>(new Set());
   // When (this page's clock) the running set was last observed (`latest`),
@@ -816,7 +816,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
 
   // What the read triggers below read when they fire: an input, a poll's
   // answer, a selection; never a closure from an older render.
-  const readContext = { allSessions, readAt, unreadMarks, unreadSessionIds, runningSessionIds, subagentsActiveSessionIds, mainChatVisible, visibleSubagentTabId };
+  const readContext = { allSessions, readAt, unreadMarks, unreadSessionIds, runningSessionIds, subagentsActiveSessionIds, mainChatVisible, visibleMemberTabId };
   const readContextRef = useRef(readContext);
   readContextRef.current = readContext;
 
@@ -841,7 +841,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   const readIfSeen = useCallback((id: string, marked: boolean) => {
     const context = readContextRef.current;
     const session = context.allSessions.find((item) => item.id === id);
-    if (session?.relation?.kind === "subagent") return;
+    if (isHiddenRelation(session?.relation)) return;
     if (context.runningSessionIds.has(id) || context.subagentsActiveSessionIds.has(id)) return;
     if (!isPageAttended()) {
       // Opened with nobody at the page (a tab the browser restored): the
@@ -861,32 +861,32 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     }
   }, [sendRead]);
 
-  const readVisibleSubagents = useCallback(() => {
+  const readVisibleMembers = useCallback(() => {
     if (!isPageAttended()) return;
-    const { allSessions, readAt, unreadSessionIds, mainChatVisible, visibleSubagentTabId } = readContextRef.current;
+    const { allSessions, readAt, unreadSessionIds, mainChatVisible, visibleMemberTabId } = readContextRef.current;
     const main = mainChatVisible ? selectedSessionIdRef.current : null;
-    const ids = [main, visibleSubagentTabId].filter((id): id is string => {
+    const ids = [main, visibleMemberTabId].filter((id): id is string => {
       if (!id) return false;
       const relation = allSessions.find((session) => session.id === id)?.relation;
-      if (relation?.kind !== "subagent") return false;
-      const finishedAt = subagentResultTime(relation);
+      if (!isHiddenRelation(relation)) return false;
+      const finishedAt = memberResultTime(relation);
       return unreadSessionIds.has(id) || (finishedAt !== undefined && !isMarkRead(finishedAt, readAt?.[id]));
     });
     sendRead(ids);
   }, [sendRead]);
 
-  // A result can arrive while its child is already on screen. A selected
-  // parent or a covered child does not acknowledge it.
+  // A reply can finish while its chat is already on screen. A selected
+  // parent or a covered member does not acknowledge it.
   useEffect(() => {
-    readVisibleSubagents();
-  }, [selectedSessionId, mainChatVisible, visibleSubagentTabId, allSessions, unreadSessionIds, readVisibleSubagents]);
+    readVisibleMembers();
+  }, [selectedSessionId, mainChatVisible, visibleMemberTabId, allSessions, unreadSessionIds, readVisibleMembers]);
 
   // Someone is at the page again (the first input, a return after a while away).
   useEffect(() => subscribePageAttention(() => {
     const id = selectedSessionIdRef.current;
     if (id) readIfSeen(id, false);
-    readVisibleSubagents();
-  }), [readIfSeen, readVisibleSubagents]);
+    readVisibleMembers();
+  }), [readIfSeen, readVisibleMembers]);
 
   // The explorer's scroll container is always mounted (empty without a cwd),
   // so the scrollbar hook stays bound to the element that is on the page.
@@ -1003,16 +1003,16 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
         setRunningSessionIds((previous) => sameIdsOr(previous, data.runningSessionIds ?? []));
         setAwaitingInputSessionIds((previous) => sameIdsOr(previous, data.awaitingInputSessionIds ?? []));
       }
-      // Use persisted result times rather than the running set: short jobs
-      // and cancelled queued jobs may never show up in a poll. Do not replay history.
-      subagentResultBaselineRef.current ??= data.serverNow;
-      const observed = observedSubagentResultsRef.current;
-      const results = newSubagentResults(data.sessions, subagentResultBaselineRef.current, observed);
+      // A short run or a queued cancellation can finish between polls.
+      // Use the persisted completion times without replaying old results.
+      memberResultBaselineRef.current ??= data.serverNow;
+      const observed = observedMemberResultsRef.current;
+      const results = newMemberResults(data.sessions, memberResultBaselineRef.current, observed);
       for (const [id, result] of results) observed.set(id, result.at);
-      const unreadEligibleIds = new Set(data.sessions.filter((session) => session.relation?.kind !== "side").map(({ id }) => id));
+      const sessionIds = new Set(data.sessions.map(({ id }) => id));
       setUnreadMarks((prev) => {
-        const next = new Map([...prev].filter(([id]) => unreadEligibleIds.has(id)));
-        for (const [id, result] of results) next.set(id, markSubagentResult(next.get(id), result));
+        const next = new Map([...prev].filter(([id]) => sessionIds.has(id)));
+        for (const [id, result] of results) next.set(id, markMemberResult(next.get(id), result));
         return sameMarksOr(prev, next);
       });
       setError(null);
@@ -1272,8 +1272,8 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     // completion, so a last run too short for any poll to see still counts.
     const active = new Set([...runningSessionIds, ...subagentsActiveSessionIds]);
     const finishedInBackground = [...previousActiveSessionIdsRef.current].filter((id) => !active.has(id) && id !== selectedSessionId);
-    // Only top-level sessions trigger sounds/push here. Subagent results
-    // mark their own unread state via the catalogue; side chats stay silent.
+    // Only top-level sessions trigger sounds/push here. Child results and
+    // side-chat replies mark their own unread state via the catalogue.
     const knownHiddenIds = new Set(
       allSessions
         .filter((session) => isHiddenRelation(session.relation))
@@ -1301,7 +1301,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     // as soon as someone is. Not a look's read: its file may not show the
     // run's end yet, so it is written whatever readAt holds.
     if (selectedSessionId && previousActiveSessionIdsRef.current.has(selectedSessionId) && !active.has(selectedSessionId)
-      && !allSessions.some((session) => session.id === selectedSessionId && session.relation?.kind === "subagent")) {
+      && !knownHiddenIds.has(selectedSessionId)) {
       if (isPageAttended()) sendRead([selectedSessionId]);
       else pendingReadIdsRef.current.add(selectedSessionId);
     }
@@ -1337,7 +1337,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   useEffect(() => {
     if (!selectedSessionId) return;
     const { allSessions, unreadMarks } = readContextRef.current;
-    if (allSessions.some((session) => session.id === selectedSessionId && session.relation?.kind === "subagent")) return;
+    if (allSessions.some((session) => session.id === selectedSessionId && isHiddenRelation(session.relation))) return;
     const marked = unreadMarks.has(selectedSessionId);
     readIfSeen(selectedSessionId, marked);
     if (!marked) return;

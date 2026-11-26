@@ -7,7 +7,7 @@
 // dots other devices keep for it (the objection to sharing the set in #1263).
 //
 // Both times use the server's clock. A main-session marker uses the last
-// active poll (`serverNow`); a child result uses its recorded completion time.
+// active poll (`serverNow`); a family member's result uses its recorded completion time.
 // Client-safe.
 
 import type { SessionInfo } from "./types";
@@ -18,7 +18,7 @@ export const UNREAD_SESSIONS_STORAGE_KEY = "pi-web:unread-session-ids";
 export type UnreadMark = number | { at: number; problemAt: number };
 export type UnreadMarks = ReadonlyMap<string, UnreadMark>;
 
-type SubagentResult = { at: number; problem: boolean };
+type MemberResult = { at: number; problem: boolean };
 
 function markTime(mark: UnreadMark): number {
   return typeof mark === "number" ? mark : mark.at;
@@ -110,29 +110,31 @@ export function unreadProblemIdsOf(marks: UnreadMarks, readAt: Readonly<Record<s
   return ids;
 }
 
-export function subagentResultTime(relation: SessionInfo["relation"]): number | undefined {
-  if (relation?.kind !== "subagent" || !relation.result) return;
-  const at = Date.parse(relation.result.completedAt);
+export function memberResultTime(relation: SessionInfo["relation"]): number | undefined {
+  const timestamp = relation?.kind === "subagent" ? relation.result?.completedAt
+    : relation?.kind === "side" ? relation.lastReplyAt : undefined;
+  if (timestamp === undefined) return;
+  const at = Date.parse(timestamp);
   return Number.isFinite(at) ? at : undefined;
 }
 
 /** New recorded results, including tasks too short for a running poll to see. */
-export function newSubagentResults(
+export function newMemberResults(
   sessions: readonly SessionInfo[],
   since: number,
   observed: ReadonlyMap<string, number>,
-): Map<string, SubagentResult> {
-  const completed = new Map<string, SubagentResult>();
+): Map<string, MemberResult> {
+  const completed = new Map<string, MemberResult>();
   for (const { id, relation } of sessions) {
-    if (relation?.kind !== "subagent" || !relation.result) continue;
-    const at = subagentResultTime(relation);
+    const at = memberResultTime(relation);
     if (at === undefined || at <= (observed.get(id) ?? since)) continue;
-    completed.set(id, { at, problem: relation.result.status !== "completed" });
+    const status = relation?.kind === "subagent" ? relation.result?.status : undefined;
+    completed.set(id, { at, problem: status === "failed" || status === "aborted" });
   }
   return completed;
 }
 
-export function markSubagentResult(previous: UnreadMark | undefined, result: SubagentResult): UnreadMark {
+export function markMemberResult(previous: UnreadMark | undefined, result: MemberResult): UnreadMark {
   const at = previous === undefined ? result.at : Math.max(markTime(previous), result.at);
   const before = problemTime(previous);
   const problemAt = result.problem ? Math.max(before ?? result.at, result.at) : before;

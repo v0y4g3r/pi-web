@@ -523,7 +523,8 @@ a.session-tree-main {
   color: var(--accent);
 }
 
-.session-tree-session:hover .session-tree-meta {
+/* Showing row actions should not make an unread reply look read. */
+.session-tree-session:hover .session-tree-meta:not(.is-unread) {
   display: none;
 }
 
@@ -543,7 +544,7 @@ a.session-tree-main {
   display: flex;
 }
 
-.session-tree-session:has(:focus-visible) .session-tree-meta {
+.session-tree-session:has(:focus-visible) .session-tree-meta:not(.is-unread) {
   display: none;
 }
 
@@ -824,7 +825,7 @@ a.session-tree-main {
     display: flex;
   }
 
-  .session-tree-session:focus-within .session-tree-meta,
+  .session-tree-session:focus-within .session-tree-meta:not(.is-unread),
   .session-tree-group:focus-within .session-tree-summary {
     display: none;
   }

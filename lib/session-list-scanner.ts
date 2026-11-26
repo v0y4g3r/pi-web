@@ -19,6 +19,7 @@ import { basename, join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { writePrivateFileAtomicSync } from "./atomic-file";
 import { isRecord } from "./is-record";
+import { SIDE_BOUNDARY_MESSAGE_TYPE } from "./session-family";
 
 export interface ScannedSessionInfo {
 	path: string;
@@ -29,6 +30,7 @@ export interface ScannedSessionInfo {
 	modified: Date;
 	messageCount: number;
 	firstMessage: string;
+	lastSideReplyAt?: string;
 	parentSessionPath?: string;
 	/** True when only header/stat metadata was available for this listing. */
 	detailsPending?: boolean;
@@ -60,6 +62,7 @@ interface ResumePoint {
 	/** False while no user message had text: the row shows "(no messages)". */
 	hasFirstMessage: boolean;
 	lastActivityTime?: number;
+	pastSideBoundary?: true;
 }
 
 interface IndexEntry {
@@ -72,7 +75,7 @@ type RawEntry = Record<string, unknown>;
 
 // Bump on any change to what foldEntry() counts: a resumed scan adds to totals
 // counted under the rules its prefix was scanned with.
-const INDEX_FORMAT_VERSION = 1;
+const INDEX_FORMAT_VERSION = 2;
 /** A trailing throttle: a run's rescans rewrite the index once per window. */
 const INDEX_PERSIST_DELAY_MS = 5_000;
 const RESUME_SAMPLE_BYTES = 512;
@@ -240,6 +243,8 @@ interface ScanTotals {
 	messageCount: number;
 	firstMessage: string;
 	lastActivityTime?: number;
+	pastSideBoundary?: true;
+	lastSideReplyAt?: string;
 }
 
 function readHeader(entry: RawEntry, head: Buffer | undefined): SessionHeader {
@@ -255,9 +260,23 @@ function readHeader(entry: RawEntry, head: Buffer | undefined): SessionHeader {
 	};
 }
 
+function finishedReplyAt(entry: RawEntry): string | undefined {
+	const message = entry.message;
+	if (!isRecord(message) || message.role !== "assistant") return;
+	if (message.stopReason !== "stop" && message.stopReason !== "length") return;
+	if (Array.isArray(message.content) && message.content.some((block) => isRecord(block) && block.type === "toolCall")) return;
+	// The entry is stamped when the SDK saves the reply, not when the request starts.
+	return typeof entry.timestamp === "string" && Number.isFinite(Date.parse(entry.timestamp)) ? entry.timestamp : undefined;
+}
+
 // Uses the SDK's buildSessionInfo() semantics for displayed metadata. A change
 // to these rules must bump INDEX_FORMAT_VERSION (resumed totals keep the old ones).
 function foldEntry(totals: ScanTotals, entry: RawEntry): void {
+	// The fork writes inherited replies before the boundary, including any
+	// created in the same millisecond. They are not activity in the side chat.
+	if (entry.type === "custom_message" && entry.customType === SIDE_BOUNDARY_MESSAGE_TYPE) {
+		totals.pastSideBoundary = true;
+	}
 	if (entry.type === "session_info") {
 		totals.name =
 			typeof entry.name === "string" && entry.name.trim()
@@ -272,6 +291,9 @@ function foldEntry(totals: ScanTotals, entry: RawEntry): void {
 		totals.lastActivityTime = Math.max(totals.lastActivityTime ?? 0, activityTime);
 	}
 
+	if (totals.pastSideBoundary) {
+		totals.lastSideReplyAt = finishedReplyAt(entry) ?? totals.lastSideReplyAt;
+	}
 	if (totals.firstMessage) return;
 	const message = entry.message as RawEntry | undefined;
 	if (
@@ -421,6 +443,8 @@ async function scanSessionFile(
 			totals.messageCount = info.messageCount;
 			totals.firstMessage = resume.hasFirstMessage ? info.firstMessage : "";
 			totals.lastActivityTime = resume.lastActivityTime;
+			totals.pastSideBoundary = resume.pastSideBoundary;
+			totals.lastSideReplyAt = info.lastSideReplyAt;
 		}
 
 		let restCounted = false;
@@ -467,6 +491,7 @@ async function scanSessionFile(
 				modified,
 				messageCount: totals.messageCount,
 				firstMessage: totals.firstMessage || "(no messages)",
+				...(totals.lastSideReplyAt !== undefined ? { lastSideReplyAt: totals.lastSideReplyAt } : {}),
 			},
 			// An inode of 0 (no stable one on this filesystem) never resumes.
 			resume: head && headerEnd > 0 && !restCounted && stats.ino > 0
@@ -477,6 +502,7 @@ async function scanSessionFile(
 					check: sampleCheck(head, scan.sample),
 					hasFirstMessage: totals.firstMessage !== "",
 					...(totals.lastActivityTime !== undefined ? { lastActivityTime: totals.lastActivityTime } : {}),
+					...(totals.pastSideBoundary ? { pastSideBoundary: true } : {}),
 				}
 				: undefined,
 		};
@@ -543,14 +569,15 @@ function indexFilePath(agentDir = getAgentDir()): string {
 /** A persisted resume point, or undefined when it is missing or malformed (the entry stays). */
 function readResumePoint(value: unknown): ResumePoint | undefined {
 	if (!isRecord(value)) return undefined;
-	const { ino, offset, headerEnd, check, hasFirstMessage, lastActivityTime } = value;
+	const { ino, offset, headerEnd, check, hasFirstMessage, lastActivityTime, pastSideBoundary } = value;
 	if (
 		typeof ino !== "number" || !Number.isFinite(ino) || ino <= 0 ||
 		typeof headerEnd !== "number" || !Number.isSafeInteger(headerEnd) || headerEnd <= 0 ||
 		typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < headerEnd ||
 		typeof check !== "string" ||
 		typeof hasFirstMessage !== "boolean" ||
-		(lastActivityTime !== undefined && (typeof lastActivityTime !== "number" || !Number.isFinite(lastActivityTime)))
+		(lastActivityTime !== undefined && (typeof lastActivityTime !== "number" || !Number.isFinite(lastActivityTime))) ||
+		(pastSideBoundary !== undefined && pastSideBoundary !== true)
 	) return undefined;
 	return {
 		ino,
@@ -559,6 +586,7 @@ function readResumePoint(value: unknown): ResumePoint | undefined {
 		check,
 		hasFirstMessage,
 		...(lastActivityTime !== undefined ? { lastActivityTime } : {}),
+		...(pastSideBoundary ? { pastSideBoundary } : {}),
 	};
 }
 
@@ -582,6 +610,7 @@ function loadPersistedIndex(): void {
 				typeof info.cwd !== "string" ||
 				typeof info.firstMessage !== "string" ||
 				(info.name !== undefined && typeof info.name !== "string") ||
+				(info.lastSideReplyAt !== undefined && (typeof info.lastSideReplyAt !== "string" || !Number.isFinite(Date.parse(info.lastSideReplyAt)))) ||
 				(info.parentSessionPath !== undefined && typeof info.parentSessionPath !== "string") ||
 				typeof info.messageCount !== "number" || !Number.isSafeInteger(info.messageCount) || info.messageCount < 0 ||
 				typeof info.created !== "string" || typeof info.modified !== "string"
@@ -598,6 +627,7 @@ function loadPersistedIndex(): void {
 					name: info.name,
 					parentSessionPath: info.parentSessionPath,
 					firstMessage: info.firstMessage,
+					...(info.lastSideReplyAt !== undefined ? { lastSideReplyAt: info.lastSideReplyAt } : {}),
 					messageCount: info.messageCount,
 					created,
 					modified,

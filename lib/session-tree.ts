@@ -79,7 +79,7 @@ export interface SidebarFamilyStatus {
   running: boolean;
   awaiting: boolean;
   unread: boolean;
-  unreadSubagent: "activity" | "problem" | null;
+  unreadMember: "activity" | "problem" | null;
   selected: boolean;
   transient: boolean;
 }
@@ -289,20 +289,20 @@ export function forgetKeptOpenGroups(keptOpen: ReadonlySet<string>, keys: readon
 }
 
 function familyStatus(family: SessionFamily, input: FamilyFlagsInput): SidebarFamilyStatus {
-  let unreadSubagent: SidebarFamilyStatus["unreadSubagent"] = null;
-  for (const { id, relation } of family.subagents) {
-    if (relation?.kind !== "subagent" || !input.unreadIds.has(id)) continue;
+  let unreadMember: SidebarFamilyStatus["unreadMember"] = null;
+  for (const { id } of family.subagents) {
+    if (!input.unreadIds.has(id)) continue;
     if (input.unreadProblemIds?.has(id)) {
-      unreadSubagent = "problem";
+      unreadMember = "problem";
       break;
     }
-    unreadSubagent = "activity";
+    unreadMember = "activity";
   }
   return {
     running: familyIsRunning(family, input.runningIds),
     awaiting: input.awaitingIds ? anyMemberIn(family, input.awaitingIds) : false,
     unread: anyMemberIn(family, input.unreadIds),
-    unreadSubagent,
+    unreadMember,
     selected: isMember(family, input.selectedSessionId),
     transient: family.root.transient === true,
   };
