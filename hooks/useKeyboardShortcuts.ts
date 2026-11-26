@@ -60,9 +60,19 @@ export function isModelSelectorShortcut(event: ControlLetterEvent): boolean {
   return isControlLetter(event, "l");
 }
 
-export function isAgentSwitcherShortcut(event: ControlLetterEvent & { keyCode?: number }): boolean {
+type PanelShortcutEvent = ControlLetterEvent & { keyCode?: number };
+
+function isPanelShortcut(event: PanelShortcutEvent, letter: string): boolean {
   // Safari can report the IME's committing key with isComposing already false.
-  return event.keyCode !== 229 && isControlLetter(event, "s");
+  return event.keyCode !== 229 && isControlLetter(event, letter);
+}
+
+export function isAgentSwitcherShortcut(event: PanelShortcutEvent): boolean {
+  return isPanelShortcut(event, "s");
+}
+
+export function isSessionListShortcut(event: PanelShortcutEvent): boolean {
+  return isPanelShortcut(event, "b");
 }
 
 /**
@@ -100,6 +110,7 @@ interface UseGlobalKeyboardShortcutsOptions {
   onOpenModelSelector?: () => void;
   /** Called on Ctrl+S; only consume the key when the switcher can open. */
   onOpenAgentSwitcher?: (event: KeyboardEvent) => void;
+  onToggleSessionList?: (event: KeyboardEvent) => void;
   /** The currently selected project directory (sidebar cwd). */
   activeCwd?: string | null;
 }
@@ -114,6 +125,7 @@ interface UseGlobalKeyboardShortcutsOptions {
  *   Ctrl+L       – open the composer's model picker (`ModelSelector`'s
  *                  imperative `open()`; ignored mid-composition)
  *   Ctrl+S       – open the Agents switcher for the current session
+ *   Ctrl+B       – focus the session list, or hide it if already focused
  *
  * Note: Esc inside <textarea> or <input> is deliberately NOT handled here.
  * ChatInput manages its own Esc logic (closing slash / @ file menus, stopping
@@ -124,7 +136,7 @@ interface UseGlobalKeyboardShortcutsOptions {
 export function useGlobalKeyboardShortcuts(
   options: UseGlobalKeyboardShortcutsOptions,
 ): void {
-  const { onNewSession, onOpenModelSelector, onOpenAgentSwitcher, activeCwd } = options;
+  const { onNewSession, onOpenModelSelector, onOpenAgentSwitcher, onToggleSessionList, activeCwd } = options;
 
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
@@ -146,6 +158,11 @@ export function useGlobalKeyboardShortcuts(
         return;
       }
 
+      if (onToggleSessionList && !e.defaultPrevented && isSessionListShortcut(e)) {
+        onToggleSessionList(e);
+        return;
+      }
+
       // ---- Ctrl+Alt+N: new session ----
       if (isNewSessionShortcut(e)) {
         if (!activeCwd || !onNewSession) return;
@@ -156,5 +173,5 @@ export function useGlobalKeyboardShortcuts(
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [activeCwd, onNewSession, onOpenModelSelector, onOpenAgentSwitcher]);
+  }, [activeCwd, onNewSession, onOpenModelSelector, onOpenAgentSwitcher, onToggleSessionList]);
 }

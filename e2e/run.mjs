@@ -25,6 +25,7 @@ import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkFocusedModelShortcut, checkModelSelector } from "./model-selector.mjs";
 import { checkFilesPlacement, showSidebarSessions } from "./sidebar.mjs";
+import { checkSessionListKeyboard } from "./session-list-keyboard.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkSessionTransport } from "./session-transport.mjs";
 import { checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
@@ -285,6 +286,7 @@ try {
   context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-US", isMobile: true, hasTouch: true });
   await context.tracing.start({ screenshots: true, snapshots: true });
   page = await context.newPage();
+  await checkSessionListKeyboard(page, { base, sessionId: BRANCH });
   await checkTouchQuoteSelection(page, { base, sessionId: BRANCH });
   await context.tracing.stop();
   await context.close();
@@ -294,6 +296,7 @@ try {
   context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: "en-US" });
   await context.tracing.start({ screenshots: true, snapshots: true });
   page = await context.newPage();
+  await checkSessionListKeyboard(page, { base, sessionId: BRANCH });
   await checkGitCompare(page, { base, fixture: gitCompare });
   await checkFocusedModelShortcut(page, { base, sessionId: BRANCH });
   await checkAgentSwitcherKeyboard(page, { base, sessionId: BRANCH, childId: KEYBOARD_AGENT, childTitle: KEYBOARD_AGENT_TITLE, otherSessionId: APPEND });

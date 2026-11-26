@@ -115,6 +115,7 @@ export interface SessionTreeProps {
   /** Row whose menu is open: kept mounted, its ⋯ shown pressed. A group row's key works too. */
   activeMenuRowKey: string | null;
   onSelectFamily(family: SessionFamily): void;
+  onFocusSessionRow(row: SessionRow, from: HTMLElement): void;
   /** `all` (Alt+click): every group follows this one. */
   onToggleGroup(projectKey: string, all: boolean): void;
   /** Reveal SHOW_MORE_STEP more families; key is a projectKey or PINNED_MORE_KEY. */
@@ -176,6 +177,14 @@ export function sessionRowTitle(session: SessionInfo): string {
 
 function isImeKey(event: ReactKeyboardEvent): boolean {
   return event.nativeEvent.isComposing || event.keyCode === 229;
+}
+
+export function selectableSessionRows(
+  rows: readonly SidebarRow[],
+  { renamingRootId, confirmDeleteRootId }: Pick<SessionTreeProps, "renamingRootId" | "confirmDeleteRootId">,
+): SessionRow[] {
+  return rows.filter((row): row is SessionRow => row.kind === "session"
+    && row.family.root.id !== renamingRootId && row.family.root.id !== confirmDeleteRootId);
 }
 
 function anchorOf(button: HTMLElement): SidebarMenuAnchor {
@@ -272,6 +281,21 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
     if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
     setFocusedRowKey(null);
   }, []);
+
+  const handleSessionArrow = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    if (event.defaultPrevented || isImeKey(event) || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const from = event.target;
+    if (!(from instanceof HTMLElement) || !from.matches(".session-tree-main")) return;
+    const rowKey = from.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey;
+    const sessions = selectableSessionRows(rows, props);
+    const index = sessions.findIndex((row) => row.key === rowKey);
+    if (index < 0) return;
+    event.preventDefault();
+    const next = sessions[index + (event.key === "ArrowDown" ? 1 : -1)];
+    // The next session may sit outside the mounted window, past several headers.
+    if (next) handlersRef.current.onFocusSessionRow(next, from);
+  };
 
   const offsets = useMemo(() => getRowOffsets(rows, layout), [rows, layout]);
   // Only a starred project keeps a place of its own (the others follow their
@@ -430,6 +454,7 @@ export function SessionTree(props: SessionTreeProps): ReactNode {
         onScroll={handleScroll}
         onFocus={handleFocus}
         onBlur={handleBlur}
+        onKeyDown={handleSessionArrow}
         onPointerDownCapture={groupDrag.onPointerDownCapture}
         onClickCapture={groupDrag.onClickCapture}
       >

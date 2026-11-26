@@ -119,7 +119,7 @@ import { FileExplorer, type FileExplorerHandle, type FileExplorerToast } from ".
 import { PiWebTitle } from "./PiWebTitle";
 import { ProjectWorktreePicker, type ProjectWorktreePickerHandle, type WorktreeRemoval } from "./ProjectWorktreePicker";
 import { SessionSearch } from "./SessionSearch";
-import { SessionTree, sessionRowTitle, type SessionTreeReveal } from "./SessionTree";
+import { selectableSessionRows, SessionTree, sessionRowTitle, type SessionTreeReveal } from "./SessionTree";
 import { SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
 import { SidebarToast, type SidebarToastAction, type SidebarToastData } from "./SidebarToast";
 import {
@@ -299,6 +299,8 @@ interface Props {
 export interface SessionSidebarControl {
   /** Identity, then the sidebar's cwd, then `onNewSession`, as any new session. */
   startNewSessionIn(target: NewSessionTarget): void;
+  hasSessionListFocus(): boolean;
+  focusSessionList(): void;
   /**
    * Opens the folder picker; the validated folder goes to `onPicked`, which
    * decides whether to start there. Focus goes back to `returnFocusTo` when
@@ -682,6 +684,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   const sessionsTabRef = useRef<HTMLButtonElement>(null);
   const filesTabRef = useRef<HTMLButtonElement>(null);
   const sessionsPanelRef = useRef<HTMLDivElement>(null);
+  const [sessionListFocus, setSessionListFocus] = useState<{ from: Element | null } | null>(null);
   const filesPanelRef = useRef<HTMLDivElement>(null);
   const panelScrollTopsRef = useRef(new WeakMap<Element, number>());
   // Project groups: explicit expand/collapse choices (saved), the groups kept
@@ -1640,7 +1643,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     setSelectedCwd(cwd);
     onNewSession?.(createTempSessionId(), cwd, projectKey, carryComposer ? { carryComposer: true } : undefined);
   }, [onNewSession]);
-  // The handle below is made once: it calls the newest closure.
+  // The handle calls the newest closure without depending on composer state.
   const startNewSessionInRef = useRef(startNewSessionIn);
   startNewSessionInRef.current = startNewSessionIn;
 
@@ -1653,9 +1656,28 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     return true;
   };
 
+  // The stacked layout has no tabs; keep the saved tab for other layouts.
+  const switchTab = useCallback((tab: SidebarTab) => {
+    if (stacked) return;
+    setSidebarTab(tab);
+    saveSidebarTab(tab);
+  }, [stacked]);
+
   useImperativeHandle(controlRef, () => ({
     startNewSessionIn: (target) => startNewSessionInRef.current(target),
     openSession: (sessionId) => openSessionRef.current(sessionId),
+    hasSessionListFocus: () => {
+      const active = document.activeElement;
+      const panel = sessionsPanelRef.current;
+      return !!panel?.contains(active) && (active === panel || !!active?.closest(".session-tree-scroll"));
+    },
+    focusSessionList: () => {
+      setSessionListFocus({ from: document.activeElement });
+      switchTab("sessions");
+      setMenu(null);
+      setSessionSearchOpen(false);
+      setArchiveView(false);
+    },
     openFolderForNewSession: (onPicked, returnFocusTo) => {
       folderPickRef.current = onPicked;
       folderReturnFocusRef.current = returnFocusTo;
@@ -1669,7 +1691,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     },
     refreshWorktrees,
     createWorktree,
-  }), [createWorktree, refreshWorktrees]);
+  }), [createWorktree, refreshWorktrees, setArchiveView, switchTab]);
 
   // Header "+": a new session in the sidebar's current cwd (worktree).
   const handleNewSession = useCallback(() => {
@@ -1929,15 +1951,6 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     treeRevealIdRef.current += 1;
     setTreeReveal({ id: treeRevealIdRef.current, at: Date.now(), rowKey: `group:${projectKey}` });
   }, [applyUiState, model.unorderedPinnedKeys, projectByKey]);
-
-  // With the files below the sessions there are no tabs: whatever would pick
-  // one (the archive view, the search's fallback) leaves the saved tab as it
-  // is, for the tabs layout and phones.
-  const switchTab = useCallback((tab: SidebarTab) => {
-    if (stacked) return;
-    setSidebarTab(tab);
-    saveSidebarTab(tab);
-  }, [stacked]);
 
   // Every fold and unfold goes through here (the toggle, revealFiles, the
   // file search, changes and upload keys, a file manager error), and moves;
@@ -2254,6 +2267,32 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   const mainTreeShown = (stacked || sidebarTab === "sessions")
     && !archiveView
     && !(sessionSearchOpen && sessionSearchQuery.trim() !== "");
+
+  const revealKeyboardRow = useCallback((row: SidebarRow, from: Element | null) => {
+    const reveal: SessionTreeReveal = {
+      id: ++treeRevealIdRef.current,
+      at: Date.now(),
+      rowKey: row.key,
+      block: "nearest",
+      takeFocusFrom: (active) => active === from,
+    };
+    if (row.kind === "session" && row.context === "archive") setArchiveReveal(reveal);
+    else setTreeReveal(reveal);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!sessionListFocus || !mainTreeShown || loading || !uiStateLoaded || !sidebarPrefsRestored) return;
+    setSessionListFocus(null);
+    const panel = sessionsPanelRef.current;
+    const active = document.activeElement;
+    if (!panel || panel.closest("[inert]") || (active !== sessionListFocus.from && active !== document.body)) return;
+    const sessions = selectableSessionRows(model.rows, { renamingRootId, confirmDeleteRootId });
+    const target = sessions.find((row) => row.status.selected) ?? sessions[0]
+      ?? model.rows.find((row) => (row.kind === "group" && row.project.key !== renamingProjectKey) || row.kind === "pinned-header");
+    if (target) revealKeyboardRow(target, sessionListFocus.from);
+    else panel.focus({ preventScroll: true });
+  }, [sessionListFocus, mainTreeShown, loading, uiStateLoaded, sidebarPrefsRestored, model.rows, renamingRootId, confirmDeleteRootId, renamingProjectKey, revealKeyboardRow]);
+
   // The selection still to reveal, and the last one seen.
   const openRevealRef = useRef<string | null>(null);
   const openRevealSessionIdRef = useRef<string | null>(null);
@@ -3087,6 +3126,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     confirmDeleteRootId,
     activeMenuRowKey,
     onSelectFamily: handleSelectFamily,
+    onFocusSessionRow: revealKeyboardRow,
     onToggleGroup: handleToggleGroup,
     onShowMore: handleShowMore,
     onShowLess: handleShowLess,
@@ -3383,6 +3423,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
       <div
         ref={sessionsPanelRef}
         id="session-sidebar-panel-sessions"
+        tabIndex={-1}
         role={stacked ? "region" : "tabpanel"}
         aria-label={stacked ? t("sidebar.tabSessions") : undefined}
         aria-labelledby={stacked ? undefined : "session-sidebar-tab-sessions"}

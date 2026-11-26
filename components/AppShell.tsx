@@ -286,6 +286,8 @@ export function AppShell() {
   const [projectTrustError, setProjectTrustError] = useState<ProjectTrustFailure | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => !initialNavigation.sidebarCollapsed);
   const desktopSidebarOpenRef = useRef(!initialNavigation.sidebarCollapsed);
+  const sidebarToggleRef = useRef<HTMLButtonElement>(null);
+  const sidebarToggleLabel = translate(sidebarOpen ? "sidebar.hide" : "sidebar.show");
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const [rightPanelExpanded, setRightPanelExpanded] = useState(false);
   const rightPanelFullWidth = rightPanelOpen && rightPanelExpanded && !isMobile;
@@ -524,16 +526,14 @@ export function AppShell() {
     setSettingsSection(section);
   }, []);
 
-  const handleSidebarToggle = useCallback(() => {
+  const setSidebarVisible = useCallback((open: boolean) => {
     if (isMobile) {
       setActiveTopPanel(null);
       setMobileToolbarMoreOpen(false);
+    } else {
+      desktopSidebarOpenRef.current = open;
     }
-    setSidebarOpen((open) => {
-      const next = !open;
-      if (!isMobile) desktopSidebarOpenRef.current = next;
-      return next;
-    });
+    setSidebarOpen(open);
   }, [isMobile]);
 
   const handleMobileToolbarMoreToggle = useCallback(() => {
@@ -1154,6 +1154,25 @@ export function AppShell() {
       }
       setActiveTopPanel("agents");
       agentSwitcherRef.current?.focusRow();
+    },
+    onToggleSessionList: (event) => {
+      const sidebar = sidebarControlRef.current;
+      const inOverlay = event.target instanceof Element && event.target.closest('[role="dialog"], [role="menu"], .xterm');
+      if (!sidebar || inOverlay || document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      if (event.repeat) return;
+
+      if (sidebarOpen && sidebar.hasSessionListFocus()) {
+        setSidebarVisible(false);
+        sidebarToggleRef.current?.focus({ preventScroll: true });
+        return;
+      }
+      // Leave the other pane's tabs open, but uncover the sidebar first.
+      setRightPanelExpanded(false);
+      if (isMobile) setRightPanelOpen(false);
+      setActiveTopPanel((panel) => panel === "debug" ? panel : null);
+      setSidebarVisible(true);
+      sidebar.focusSessionList();
     },
     activeCwd,
   });
@@ -2671,7 +2690,7 @@ export function AppShell() {
       <div
         ref={sidebarResizer.panelRef}
         id="session-sidebar"
-        inert={rightPanelFullWidth}
+        inert={!sidebarOpen || rightPanelFullWidth}
         className={`sidebar-container${sidebarOpen ? " sidebar-open" : " sidebar-closed"}${mobileSidebarReady ? "" : " sidebar-mobile-pending"}${sidebarResizer.isResizing ? " sidebar-resizing" : ""}`}
         style={{
           "--sidebar-width": `${sidebarResizer.width}px`,
@@ -2704,9 +2723,13 @@ export function AppShell() {
         <div ref={topBarRef} style={{ flexShrink: 0, background: "var(--bg-panel)" }}>
         <div style={{ display: "flex", alignItems: "center", position: "relative", borderBottom: "1px solid var(--border)", height: "calc(var(--top-bar-height) + env(safe-area-inset-top))", paddingTop: "env(safe-area-inset-top)" }}>
           <button
-            onClick={handleSidebarToggle}
-             title={sidebarOpen ? translate("sidebar.hide") : translate("sidebar.show")}
-             aria-label={sidebarOpen ? translate("sidebar.hide") : translate("sidebar.show")}
+            ref={sidebarToggleRef}
+            onClick={() => setSidebarVisible(!sidebarOpen)}
+            title={`${sidebarToggleLabel} (Ctrl+B)`}
+            aria-label={sidebarToggleLabel}
+            aria-keyshortcuts="Control+B"
+            aria-controls="session-sidebar"
+            aria-expanded={sidebarOpen}
             style={{
               display: "flex", alignItems: "center", justifyContent: "center",
               width: TOP_BAR_ICON_BUTTON_SIZE, height: TOP_BAR_ICON_BUTTON_SIZE, padding: 0,

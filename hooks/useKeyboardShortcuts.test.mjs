@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handleGlobalEscape, isAgentSwitcherShortcut, isModelSelectorShortcut, isNewSessionShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
+import { handleGlobalEscape, isAgentSwitcherShortcut, isModelSelectorShortcut, isNewSessionShortcut, isSessionListShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
 
 function keydown(key, { tagName = "BUTTON", defaultPrevented = false } = {}) {
   return {
@@ -115,14 +115,16 @@ test("Cmd, Alt, Shift and a composing IME keep Ctrl+L for themselves", () => {
   assert.equal(modelShortcut({ key: "m" }), false);
 });
 
-test("the Agents shortcut accepts only Ctrl+S outside IME composition", () => {
-  const event = { key: "s", ctrlKey: true };
-  assert.equal(isAgentSwitcherShortcut(event), true);
-  assert.equal(isAgentSwitcherShortcut({ ...event, key: "S" }), true);
-  for (const overrides of [
-    { ctrlKey: false, metaKey: true }, { altKey: true }, { shiftKey: true },
-    { isComposing: true }, { keyCode: 229 }, { key: "a" }, { key: "l" },
-  ]) {
-    assert.equal(isAgentSwitcherShortcut({ ...event, ...overrides }), false, JSON.stringify(overrides));
-  }
-});
+for (const [letter, panel, matches] of [["s", "Agents", isAgentSwitcherShortcut], ["b", "Sessions", isSessionListShortcut]]) {
+  test(`the ${panel} shortcut accepts only Ctrl+${letter.toUpperCase()} outside IME composition`, () => {
+    const event = { key: letter, ctrlKey: true };
+    assert.equal(matches(event), true);
+    assert.equal(matches({ ...event, key: letter.toUpperCase() }), true);
+    for (const overrides of [
+      { ctrlKey: false, metaKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true },
+      { isComposing: true }, { keyCode: 229 }, { key: "a" }, { key: letter === "s" ? "b" : "s" },
+    ]) {
+      assert.equal(matches({ ...event, ...overrides }), false, JSON.stringify(overrides));
+    }
+  });
+}

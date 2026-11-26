@@ -62,6 +62,9 @@ Coverage:
   session, directory, draft, files and group expansion; + still opens in the
   same tab, and no session is created, copied, prompted or stopped. An
   unavailable directory shows the validation error instead of another session.
+- Ctrl+B opens or focuses Sessions, and hides the sidebar when the list has
+  focus. Up/Down moves focus without navigating; Enter opens the focused
+  session in place and dismisses the drawer on mobile.
 - Ctrl+S opens Agents from the composer. Arrow keys move between rows, Enter
   opens the selected session in the main chat like a click, and Alt+Enter opens
   or focuses its split tab while leaving the main session and draft intact.

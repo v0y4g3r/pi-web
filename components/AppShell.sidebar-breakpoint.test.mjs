@@ -15,7 +15,7 @@ function setup(collapsed = false) {
   const preference = nodes.find((node) => ts.isVariableDeclaration(node) && node.name.getText(source) === "desktopSidebarOpenRef");
   assert.ok(preference, "desktop preference must be independent of drawer state");
   const effect = nodes.find((node) => ts.isCallExpression(node) && node.expression.getText(source) === "useEffect" && node.arguments[1]?.getText(source) === "[isMobile]" && node.arguments[0].getText(source).includes("setSidebarOpen"));
-  const toggle = nodes.find((node) => ts.isVariableDeclaration(node) && node.name.getText(source) === "handleSidebarToggle");
+  const setVisibility = nodes.find((node) => ts.isVariableDeclaration(node) && node.name.getText(source) === "setSidebarVisible");
   const context = createContext({
     initialNavigation: { sidebarCollapsed: collapsed }, isMobile: false, sidebarOpen: !collapsed,
     useRef: (current) => ({ current }), setActiveTopPanel() {}, setMobileToolbarMoreOpen() {},
@@ -23,7 +23,7 @@ function setup(collapsed = false) {
   context.desktopSidebarOpenRef = script(preference.initializer.getText(source)).runInContext(context);
   context.setSidebarOpen = (value) => { context.sidebarOpen = typeof value === "function" ? value(context.sidebarOpen) : value; };
   const runEffect = () => script(`(${effect.arguments[0].getText(source)})()`).runInContext(context);
-  const runToggle = () => script(`(${toggle.initializer.arguments[0].getText(source)})()`).runInContext(context);
+  const runToggle = () => script(`(${setVisibility.initializer.arguments[0].getText(source)})(!sidebarOpen)`).runInContext(context);
   return { context, runToggle, resize: (mobile) => { context.isMobile = mobile; runEffect(); } };
 }
 
