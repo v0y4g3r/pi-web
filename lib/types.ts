@@ -393,6 +393,8 @@ export interface SessionInfo {
         profile: string;
         description: string;
         status: SubagentSessionStatus;
+        /** Persisted result, separate from the live status used by the switcher. */
+        result?: { completedAt: string; status: "completed" | "failed" | "aborted" };
       }
     | { kind: "side"; parentSessionId: string };
   /** Main repo root shared by all worktrees of this cwd (cwd itself for non-git dirs).

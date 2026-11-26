@@ -31,31 +31,25 @@ export async function GET(req: Request) {
       : listAllSessions({ force });
     // Capture before awaiting: mutations during the scan still require a later refresh.
     const sessionListVersion = getSessionListVersion();
+    const serverNow = Date.now();
     const [persistedSessions, runtimeSessions] = await Promise.all([
       persistedSessionsPromise,
       attachSessionProjectInfo(getRpcSessionInfos()),
     ]);
     perf?.span("scan+projects");
     const sessions = withSubagentDisplayStatus(mergeSessionLists(persistedSessions, runtimeSessions));
-    return perf?.attach(NextResponse.json(
+    const response = NextResponse.json(
       {
         sessions,
         sessionListVersion,
-        runningSessionIds: getRunningRpcSessionIds(),
-        awaitingInputSessionIds: getAwaitingInputRpcSessionIds(),
-        completionNotificationSuppressedSessionIds: getCompletionNotificationSuppressedRpcSessionIds(),
-      },
-      { headers: { "Cache-Control": "no-store" } },
-    )) ?? NextResponse.json(
-      {
-        sessions,
-        sessionListVersion,
+        serverNow,
         runningSessionIds: getRunningRpcSessionIds(),
         awaitingInputSessionIds: getAwaitingInputRpcSessionIds(),
         completionNotificationSuppressedSessionIds: getCompletionNotificationSuppressedRpcSessionIds(),
       },
       { headers: { "Cache-Control": "no-store" } },
     );
+    return perf?.attach(response) ?? response;
   } catch (error) {
     return NextResponse.json(
       { error: String(error) },

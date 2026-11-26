@@ -14,6 +14,7 @@ import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } fr
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkComposerFocus } from "./composer-focus.mjs";
 import { checkAgentSwitcherKeyboard } from "./agent-switcher.mjs";
+import { checkSubagentUnread, seedSubagentUnread } from "./subagent-unread.mjs";
 import { checkTouchQuoteSelection } from "./quote-selection.mjs";
 import { checkGitCompare, createGitCompareFixtures } from "./git-compare.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
@@ -174,6 +175,7 @@ try {
   const directoryPicker = createDirectoryPickerFixtures(agentDir);
   const missingCwdFork = createMissingCwdForkFixtures({ agentDir, sessionDir, timestamp });
   const gitCompare = createGitCompareFixtures(agentDir);
+  const subagentUnread = seedSubagentUnread({ writeSession, sessionPath, timestamp });
 
   const probe = createServer();
   probe.listen(0, "127.0.0.1");
@@ -220,7 +222,7 @@ try {
     const response = await fetch(`${base}/api/sessions`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
     if (response?.ok) {
       const { sessions } = await response.json();
-      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, KEYBOARD_AGENT, RICH, COMPACTED, APPEND, CODE_BACKGROUND, projectNavigation.id, missingCwdFork.id].sort());
+      assert.deepEqual(sessions.map((session) => session.id).sort(), [LONG, BRANCH, KEYBOARD_AGENT, RICH, COMPACTED, APPEND, CODE_BACKGROUND, projectNavigation.id, missingCwdFork.id, ...subagentUnread.ids].sort());
       break;
     }
     assert.ok(Date.now() < deadline, "Server readiness timed out; see server.log");
@@ -290,6 +292,7 @@ try {
   await checkGitCompare(page, { base, fixture: gitCompare });
   await checkFocusedModelShortcut(page, { base, sessionId: BRANCH });
   await checkAgentSwitcherKeyboard(page, { base, sessionId: BRANCH, childId: KEYBOARD_AGENT, childTitle: KEYBOARD_AGENT_TITLE, otherSessionId: APPEND });
+  await checkSubagentUnread(page, { base, fixture: subagentUnread });
   await context.tracing.stop();
   await context.close();
   context = undefined;

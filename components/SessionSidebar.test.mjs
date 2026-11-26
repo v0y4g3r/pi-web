@@ -110,7 +110,18 @@ test("subagents fold into their main session row, which carries their running, u
   }));
   const sessionRows = rows.filter((row) => row.kind === "session");
   assert.deepEqual(sessionRows.map((row) => row.family.root.id), ["main"]);
-  assert.deepEqual(sessionRows[0].status, { running: true, awaiting: false, unread: true, selected: true, transient: false });
+  assert.deepEqual(sessionRows[0].status, { running: true, awaiting: false, unread: true, unreadSubagent: "activity", selected: true, transient: false });
+});
+
+test("a queued child makes its family active without a running wrapper", () => {
+  const child = session("queued-child", { relation: { kind: "subagent", parentSessionId: "main", profile: "explore", description: "", status: "queued" } });
+  const { rows } = buildSessionTree(treeInput({
+    sessions: [session("main"), child],
+    currentProject: { key: "/work/alpha", root: "/work/alpha" },
+  }));
+  const familyRow = rows.find((row) => row.kind === "session" && row.family.root.id === "main");
+  assert.equal(familyRow.status.running, true);
+  assert.equal(familyRow.status.unread, false);
 });
 
 test("a deleted family's stored drafts go with it, only once the server deleted it", async () => {

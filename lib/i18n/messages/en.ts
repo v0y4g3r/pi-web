@@ -643,6 +643,7 @@ export const enLocale: LocalePlugin = {
     "sidebar.agentAwaitingInput": "Agent waiting for your input",
     "sidebar.newActivity": "New activity",
     "sidebar.newSessionActivity": "New session activity",
+    "sidebar.unreadSubagentProblem": "Unread sub-agent failure or stop",
     "sidebar.deleteSession": "Delete {title}?",
     "sidebar.rename": "Rename",
     "sidebar.delete": "Delete",

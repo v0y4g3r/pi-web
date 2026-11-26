@@ -643,6 +643,7 @@ export const zhTWLocale: LocalePlugin = {
     "sidebar.agentAwaitingInput": "Agent 等待你的輸入",
     "sidebar.newActivity": "有新活動",
     "sidebar.newSessionActivity": "工作階段有新活動",
+    "sidebar.unreadSubagentProblem": "有未讀的子 Agent 失敗或停止結果",
     "sidebar.deleteSession": "刪除 {title}？",
     "sidebar.rename": "重新命名",
     "sidebar.delete": "刪除",

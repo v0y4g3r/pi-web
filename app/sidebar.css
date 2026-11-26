@@ -261,14 +261,19 @@ a.session-tree-main {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #0891b2;
+  --unread-dot: #0891b2;
+  background: var(--unread-dot);
+}
+
+.session-tree-unread.is-problem {
+  --unread-dot: #ef4444;
 }
 
 .session-tree-unread::after {
   content: "";
   position: absolute;
   inset: -3px;
-  border: 1.4px solid #0891b2;
+  border: 1.4px solid var(--unread-dot);
   border-radius: 50%;
   opacity: 0.35;
   animation: session-tree-status-pulse 1.6s ease-in-out infinite;
@@ -359,11 +364,12 @@ a.session-tree-main {
   vertical-align: -1px;
 }
 
-/* The right column: the time, or the running spinner / unread dot in its place. */
+/* The right column: activity indicators, time or the pinned row's project. */
 .session-tree-meta {
   display: flex;
   flex: none;
   align-items: center;
+  gap: 6px;
   justify-content: flex-end;
   min-width: 26px;
   color: var(--text-dim);

@@ -616,9 +616,9 @@ const SessionRowView = memo(function SessionRowView({
   const projectPart = context === "pinned" || context === "recent" ? `${row.project.name} · ` : "";
   const tooltip = `${title}\n${projectPart}${details} · ${formatRelativeTime(root.modified, locale, nowDate)}${branch ? ` · ⑂ ${branch}` : ""}`;
 
-  // The right column says the one thing worth knowing: awaiting input, else
-  // running, else unread, else when (a pinned or recent row names its project
-  // instead).
+  // A family can have a new result while another member is still active.
+  // Keep the unread dot beside the awaiting or running indicator in that case.
+  const showUnread = status.unreadSubagent !== null || (status.unread && !status.awaiting && !status.running);
   // An archived row shows its family's time like every row, never the archive
   // time: an old session archived today read as "just now" (#1351).
   // Nothing sits before the title, so it gets the room.
@@ -636,14 +636,18 @@ const SessionRowView = memo(function SessionRowView({
     meta = <SpinnerIcon size={12} label={t("sidebar.agentRunning")} />;
     metaState = " is-running";
     metaTitle = t("sidebar.agentRunning");
-  } else if (status.unread) {
-    meta = <span className="session-tree-unread" role="img" aria-label={t("sidebar.newSessionActivity")} />;
-    metaState = " is-unread";
-    metaTitle = t("sidebar.newActivity");
-  } else if (context === "pinned" || context === "recent") {
+  } else if (!showUnread && (context === "pinned" || context === "recent")) {
     meta = <span className="session-tree-project">{row.project.name}</span>;
-  } else {
+  } else if (!showUnread) {
     meta = formatShortRelativeTime(family.latestModified, locale, nowDate);
+  }
+  if (showUnread) {
+    const problem = status.unreadSubagent === "problem";
+    const label = t(problem ? "sidebar.unreadSubagentProblem" : "sidebar.newSessionActivity");
+    const title = problem ? label : t("sidebar.newActivity");
+    meta = <>{meta}<span className={problem ? "session-tree-unread is-problem" : "session-tree-unread"} role="img" aria-label={label} /></>;
+    metaState += " is-unread";
+    metaTitle = metaTitle ? `${metaTitle} · ${title}` : title;
   }
 
   // Archive (or restore) one click away: desktop only, never for a running

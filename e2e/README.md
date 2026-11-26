@@ -66,6 +66,9 @@ Coverage:
   opens the selected session in the main chat like a click, and Alt+Enter opens
   or focuses its split tab while leaving the main session and draft intact.
   Ctrl+A still selects the draft text.
+- New child results appear beside the running indicator. A failure takes
+  priority in red; viewing that child leaves a blue dot for the unread
+  success. Opening the parent does not clear either result.
 - Ctrl+L follows focus between the main chat and an open side chat (including
   its tab), and opens only that chat's model picker.
 - The model picker, with a synthetic catalog: on a phone, a simulated keyboard

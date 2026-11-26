@@ -6,27 +6,39 @@
 // A tab merely left open on a session records nothing, so it never clears the
 // dots other devices keep for it (the objection to sharing the set in #1263).
 //
-// Both times are the server's clock: a marker is dated by the running poll
-// that last saw its session running (`serverNow`), never by this machine's
-// clock, which may be off from another browser's by more than a run takes.
+// Both times use the server's clock. A main-session marker uses the last
+// active poll (`serverNow`); a child result uses its recorded completion time.
 // Client-safe.
+
+import type { SessionInfo } from "./types";
 
 export const UNREAD_SESSIONS_STORAGE_KEY = "pi-web:unread-session-ids";
 
-/** Session id → when the marker was set, in server epoch ms. */
-export type UnreadMarks = ReadonlyMap<string, number>;
+/** Server epoch ms. A problem has its own time so a retry cannot hide it before it is read. */
+export type UnreadMark = number | { at: number; problemAt: number };
+export type UnreadMarks = ReadonlyMap<string, UnreadMark>;
+
+type SubagentResult = { at: number; problem: boolean };
+
+function markTime(mark: UnreadMark): number {
+  return typeof mark === "number" ? mark : mark.at;
+}
+
+function problemTime(mark: UnreadMark | undefined): number | undefined {
+  return typeof mark === "object" ? mark.problemAt : undefined;
+}
 
 function isTime(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
 
 /**
- * Markers as localStorage holds them: `{ id: markedAt }`. The id list older
+ * localStorage holds numeric marks or `{ at, problemAt }` per id. The id list older
  * builds wrote reads with markedAt 0, so any read clears it. A malformed value
  * (an interrupted write, another client) means no markers.
  */
-export function parseUnreadMarks(raw: string | null): Map<string, number> {
-  const marks = new Map<string, number>();
+export function parseUnreadMarks(raw: string | null): Map<string, UnreadMark> {
+  const marks = new Map<string, UnreadMark>();
   if (!raw) return marks;
   let parsed: unknown;
   try {
@@ -37,7 +49,14 @@ export function parseUnreadMarks(raw: string | null): Map<string, number> {
   if (Array.isArray(parsed)) {
     for (const id of parsed) if (typeof id === "string") marks.set(id, 0);
   } else if (typeof parsed === "object" && parsed !== null) {
-    for (const [id, at] of Object.entries(parsed)) if (isTime(at)) marks.set(id, at);
+    for (const [id, mark] of Object.entries(parsed as Record<string, unknown>)) {
+      if (isTime(mark)) {
+        marks.set(id, mark);
+      } else if (mark && typeof mark === "object" && "at" in mark && "problemAt" in mark
+        && isTime(mark.at) && isTime(mark.problemAt) && mark.problemAt <= mark.at) {
+        marks.set(id, { at: mark.at, problemAt: mark.problemAt });
+      }
+    }
   }
   return marks;
 }
@@ -49,9 +68,12 @@ export function serializeUnreadMarks(marks: UnreadMarks): string | null {
 }
 
 /** `previous` itself while `next` holds the same markers: an adoption must not re-render, or write back. */
-export function sameMarksOr(previous: Map<string, number>, next: Map<string, number>): Map<string, number> {
+export function sameMarksOr(previous: Map<string, UnreadMark>, next: Map<string, UnreadMark>): Map<string, UnreadMark> {
   if (previous.size !== next.size) return next;
-  for (const [id, at] of next) if (previous.get(id) !== at) return next;
+  for (const [id, mark] of next) {
+    const before = previous.get(id);
+    if (before === undefined || markTime(before) !== markTime(mark) || problemTime(before) !== problemTime(mark)) return next;
+  }
   return previous;
 }
 
@@ -61,13 +83,16 @@ export function isMarkRead(markedAt: number, readAt: number | undefined): boolea
 }
 
 /** The markers no read covers; `marks` itself when every one stays. */
-export function withoutReadMarks<T extends UnreadMarks>(marks: T, readAt: Readonly<Record<string, number>> | undefined): T | Map<string, number> {
+export function withoutReadMarks<T extends UnreadMarks>(marks: T, readAt: Readonly<Record<string, number>> | undefined): T | Map<string, UnreadMark> {
   if (!readAt || marks.size === 0) return marks;
-  let next: Map<string, number> | null = null;
-  for (const [id, at] of marks) {
-    if (!isMarkRead(at, Object.prototype.hasOwnProperty.call(readAt, id) ? readAt[id] : undefined)) continue;
-    next ??= new Map(marks);
-    next.delete(id);
+  let next: Map<string, UnreadMark> | null = null;
+  for (const [id, mark] of marks) {
+    const read = Object.hasOwn(readAt, id) ? readAt[id] : undefined;
+    if (isMarkRead(markTime(mark), read)) {
+      (next ??= new Map(marks)).delete(id);
+    } else if (typeof mark === "object" && isMarkRead(mark.problemAt, read)) {
+      (next ??= new Map(marks)).set(id, mark.at);
+    }
   }
   return next ?? marks;
 }
@@ -75,6 +100,43 @@ export function withoutReadMarks<T extends UnreadMarks>(marks: T, readAt: Readon
 /** The ids the rows show as unread. */
 export function unreadIdsOf(marks: UnreadMarks, readAt: Readonly<Record<string, number>> | undefined): Set<string> {
   return new Set(withoutReadMarks(marks, readAt).keys());
+}
+
+export function unreadProblemIdsOf(marks: UnreadMarks, readAt: Readonly<Record<string, number>> | undefined): Set<string> {
+  const ids = new Set<string>();
+  for (const [id, mark] of withoutReadMarks(marks, readAt)) {
+    if (typeof mark === "object") ids.add(id);
+  }
+  return ids;
+}
+
+export function subagentResultTime(relation: SessionInfo["relation"]): number | undefined {
+  if (relation?.kind !== "subagent" || !relation.result) return;
+  const at = Date.parse(relation.result.completedAt);
+  return Number.isFinite(at) ? at : undefined;
+}
+
+/** New recorded results, including tasks too short for a running poll to see. */
+export function newSubagentResults(
+  sessions: readonly SessionInfo[],
+  since: number,
+  observed: ReadonlyMap<string, number>,
+): Map<string, SubagentResult> {
+  const completed = new Map<string, SubagentResult>();
+  for (const { id, relation } of sessions) {
+    if (relation?.kind !== "subagent" || !relation.result) continue;
+    const at = subagentResultTime(relation);
+    if (at === undefined || at <= (observed.get(id) ?? since)) continue;
+    completed.set(id, { at, problem: relation.result.status !== "completed" });
+  }
+  return completed;
+}
+
+export function markSubagentResult(previous: UnreadMark | undefined, result: SubagentResult): UnreadMark {
+  const at = previous === undefined ? result.at : Math.max(markTime(previous), result.at);
+  const before = problemTime(previous);
+  const problemAt = result.problem ? Math.max(before ?? result.at, result.at) : before;
+  return problemAt === undefined ? at : { at, problemAt };
 }
 
 /**

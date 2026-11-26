@@ -75,7 +75,14 @@ export const PINNED_MORE_KEY = "pinned";
  * (`customName`, from its group menu's Rename…), else its folder's name.
  */
 export interface SidebarProject { key: string; root: string; name: string; customName: string | null; pinned: boolean; current: boolean }
-export interface SidebarFamilyStatus { running: boolean; awaiting: boolean; unread: boolean; selected: boolean; transient: boolean }
+export interface SidebarFamilyStatus {
+  running: boolean;
+  awaiting: boolean;
+  unread: boolean;
+  unreadSubagent: "activity" | "problem" | null;
+  selected: boolean;
+  transient: boolean;
+}
 /** Where a session row is: the pinned section, its project's group, the recent list, the archive view. */
 export type SessionRowContext = "pinned" | "group" | "recent" | "archive";
 
@@ -102,6 +109,7 @@ export interface SessionTreeInput {
   /** Members parked on an extension's blocking dialog, a subset of runningIds (/api/agent/running). */
   awaitingIds?: ReadonlySet<string>;
   unreadIds: ReadonlySet<string>;
+  unreadProblemIds?: ReadonlySet<string>;
   selectedSessionId: string | null;
   /** projectFor(selectedCwd); shown as a group even without sessions. */
   currentProject: { key: string; root: string } | null;
@@ -144,7 +152,7 @@ export interface SessionTreeModel {
   unorderedPinnedKeys: string[];
 }
 
-type FamilyFlagsInput = Pick<SessionTreeInput, "uiState" | "runningIds" | "awaitingIds" | "unreadIds" | "selectedSessionId">;
+type FamilyFlagsInput = Pick<SessionTreeInput, "uiState" | "runningIds" | "awaitingIds" | "unreadIds" | "unreadProblemIds" | "selectedSessionId">;
 
 function familyEntry(state: SessionUiState, rootId: string): SessionUiFamilyState | undefined {
   // Session ids such as "constructor" must not resolve to Object.prototype members.
@@ -175,6 +183,13 @@ function anyMemberIn(family: SessionFamily, ids: ReadonlySet<string>): boolean {
   return ids.has(family.root.id) || family.subagents.some((session) => ids.has(session.id));
 }
 
+function familyIsRunning(family: SessionFamily, runningIds: ReadonlySet<string>): boolean {
+  return anyMemberIn(family, runningIds) || family.subagents.some(({ relation }) => {
+    const status = relation?.kind === "subagent" ? relation.status : undefined;
+    return status === "queued" || status === "starting" || status === "running";
+  });
+}
+
 function isMember(family: SessionFamily, sessionId: string | null): boolean {
   if (!sessionId) return false;
   return family.root.id === sessionId || family.subagents.some((session) => session.id === sessionId);
@@ -189,7 +204,7 @@ function isMember(family: SessionFamily, sessionId: string | null): boolean {
 export function isFamilyArchived(family: SessionFamily, state: SessionUiState, runningIds: ReadonlySet<string>): boolean {
   const archivedAt = finiteNumber(familyEntry(state, family.root.id)?.archivedAt);
   if (archivedAt === null) return false;
-  if (anyMemberIn(family, runningIds)) return false;
+  if (familyIsRunning(family, runningIds)) return false;
   if (family.root.detailsPending) return true;
   const modified = Date.parse(family.root.modified);
   return Number.isNaN(modified) || archivedAt >= modified;
@@ -274,10 +289,20 @@ export function forgetKeptOpenGroups(keptOpen: ReadonlySet<string>, keys: readon
 }
 
 function familyStatus(family: SessionFamily, input: FamilyFlagsInput): SidebarFamilyStatus {
+  let unreadSubagent: SidebarFamilyStatus["unreadSubagent"] = null;
+  for (const { id, relation } of family.subagents) {
+    if (relation?.kind !== "subagent" || !input.unreadIds.has(id)) continue;
+    if (input.unreadProblemIds?.has(id)) {
+      unreadSubagent = "problem";
+      break;
+    }
+    unreadSubagent = "activity";
+  }
   return {
-    running: anyMemberIn(family, input.runningIds),
+    running: familyIsRunning(family, input.runningIds),
     awaiting: input.awaitingIds ? anyMemberIn(family, input.awaitingIds) : false,
     unread: anyMemberIn(family, input.unreadIds),
+    unreadSubagent,
     selected: isMember(family, input.selectedSessionId),
     transient: family.root.transient === true,
   };
@@ -292,7 +317,7 @@ function activityCounts(
   let unread = 0;
   for (const family of families) {
     if (input.awaitingIds && anyMemberIn(family, input.awaitingIds)) awaiting++;
-    else if (anyMemberIn(family, input.runningIds)) running++;
+    else if (familyIsRunning(family, input.runningIds)) running++;
     if (anyMemberIn(family, input.unreadIds)) unread++;
   }
   return { running, awaiting, unread };
@@ -680,7 +705,7 @@ function pushRecentRows(
  * own choice, lib/sidebar-prefs.ts); folded, only its header shows.
  */
 export function buildArchiveRows(
-  input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "awaitingIds" | "unreadIds" | "selectedSessionId" | "currentProject">
+  input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "awaitingIds" | "unreadIds" | "unreadProblemIds" | "selectedSessionId" | "currentProject">
     & { collapsed?: ReadonlySet<string> },
 ): SidebarRow[] {
   const { uiState, runningIds } = input;
@@ -785,7 +810,7 @@ export function familiesToDelete(
   let running = 0;
   for (const family of listSessionFamilies(input.sessions)) {
     if (familyProjectKey(family) !== projectKey || family.root.transient) continue;
-    if (anyMemberIn(family, input.runningIds) || (input.awaitingIds && anyMemberIn(family, input.awaitingIds))) {
+    if (familyIsRunning(family, input.runningIds) || (input.awaitingIds && anyMemberIn(family, input.awaitingIds))) {
       running++;
       continue;
     }
