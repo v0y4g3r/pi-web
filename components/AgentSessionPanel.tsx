@@ -22,6 +22,7 @@ interface Props {
   selectedSessionId: string;
   runningSessionIds: ReadonlySet<string>;
   unreadSessions: UnreadSessionIds;
+  onMarkMemberRead: (sessionId: string) => void;
   onSelectSession: (session: SessionInfo) => void;
   onDismiss: () => void;
   openSubagentTabIds: ReadonlySet<string>;
@@ -231,6 +232,7 @@ function AgentRow({
   unread,
   usage,
   onSelect,
+  onMarkRead,
   tabShown,
   onToggleTab,
   onOpenTab,
@@ -250,6 +252,7 @@ function AgentRow({
   unread?: "activity" | "problem";
   usage?: SessionUsageSummary;
   onSelect: () => void;
+  onMarkRead?: (sessionId: string) => void;
   tabShown?: boolean;
   onToggleTab?: () => void;
   onOpenTab?: () => void;
@@ -266,6 +269,7 @@ function AgentRow({
   const side = session.relation?.kind === "side";
   const status: SubagentSessionStatus = running ? "running" : relation?.status ?? "completed";
   const unreadLabel = unread ? t(unread === "problem" ? "sidebar.unreadSubagentProblem" : "sidebar.newSessionActivity") : undefined;
+  const markRead = unread === "activity" ? onMarkRead : undefined;
   const primary = main ? t("agentSwitcher.main") : side ? sideTitle ?? t("agentSwitcher.sideChat") : subagentTitle(session);
   const profile = side ? t("agentSwitcher.sideChat") : relation?.profile ?? t("agentSwitcher.subagent");
   const modelId = usage?.model?.modelId;
@@ -279,6 +283,7 @@ function AgentRow({
     formatRelativeTime(session.modified, locale),
   ].filter(Boolean).join(" · ");
   const rowRef = useRef<HTMLDivElement>(null);
+  const selectRef = useRef<HTMLButtonElement>(null);
   // The row's height when Delete was clicked: a usage line makes it taller
   // than 56px, and the confirmation in its place keeps the list still.
   const [confirmHeight, setConfirmHeight] = useState<number>();
@@ -337,6 +342,7 @@ function AgentRow({
       }}
     >
       <button
+        ref={selectRef}
         type="button"
         role="option"
         aria-selected={selected}
@@ -352,7 +358,7 @@ function AgentRow({
           gridTemplateColumns: "28px minmax(0, 1fr) auto",
           alignItems: "center",
           gap: 9,
-          padding: "7px 12px",
+          padding: markRead ? "7px 0 7px 12px" : "7px 12px",
           border: "none",
           color: "var(--text)",
           cursor: "pointer",
@@ -385,9 +391,26 @@ function AgentRow({
               <span>{t(`agentSwitcher.status.${status}`)}</span>
             </>
           )}
-          {unreadLabel && <SessionUnreadDot label={unreadLabel} problem={unread === "problem"} title={unreadLabel} />}
+          {unreadLabel && (markRead
+            ? <span className="sr-only">{unreadLabel}</span>
+            : <SessionUnreadDot label={unreadLabel} problem={unread === "problem"} title={unreadLabel} />)}
         </span>
       </button>
+      {markRead && (
+        <button
+          type="button"
+          title={t("sidebar.markRead")}
+          aria-label={t("agentSwitcher.markRead", { title: primary })}
+          className="grid w-7 shrink-0 cursor-pointer place-items-center border-0 bg-transparent hover:bg-bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+          onClick={(event) => {
+            // Keep keyboard focus in the row when the dot goes away.
+            if (document.activeElement === event.currentTarget) selectRef.current?.focus({ preventScroll: true });
+            markRead(session.id);
+          }}
+        >
+          <SessionUnreadDot problem={false} />
+        </button>
+      )}
       {onNewSideChat && (
         <RowSideButton title={t("sideChat.new")} disabled={newSideChatPending} onClick={onNewSideChat}>
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -475,7 +498,7 @@ function focusAgentRowOnArrow(event: KeyboardEvent<HTMLDivElement>) {
   rows[next]?.focus();
 }
 
-export function AgentSessionPanel({ controlRef, rootSession, subagents, selectedSessionId, runningSessionIds, unreadSessions, onSelectSession, onDismiss, openSubagentTabIds, onToggleSubagentTab, onOpenMemberTab, onNewSideChat, onDeleteMember }: Props) {
+export function AgentSessionPanel({ controlRef, rootSession, subagents, selectedSessionId, runningSessionIds, unreadSessions, onMarkMemberRead, onSelectSession, onDismiss, openSubagentTabIds, onToggleSubagentTab, onOpenMemberTab, onNewSideChat, onDeleteMember }: Props) {
   const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement>(null);
   const focusRow = useCallback(() => {
@@ -650,6 +673,7 @@ export function AgentSessionPanel({ controlRef, rootSession, subagents, selected
               unread={unreadSessions.problemIds.has(session.id) ? "problem" : unreadSessions.ids.has(session.id) ? "activity" : undefined}
               usage={usage[session.id]}
               onSelect={() => onSelectSession(session)}
+              onMarkRead={onMarkMemberRead}
               tabShown={openSubagentTabIds.has(session.id)}
               onToggleTab={() => onToggleSubagentTab(session)}
               onOpenTab={session.id === selectedSessionId ? undefined : () => onOpenMemberTab(session)}

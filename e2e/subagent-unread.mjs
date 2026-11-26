@@ -3,7 +3,7 @@ import { appendFileSync } from "node:fs";
 
 export function seedSubagentUnread({ writeSession, sessionPath, timestamp }) {
   const parentId = "e2e-unread-parent";
-  const children = ["finished", "failed", "old"].map((name) => ({ id: `e2e-unread-${name}`, title: `Unread ${name} worker` }));
+  const children = ["finished", "failed", "old", "acknowledged"].map((name) => ({ id: `e2e-unread-${name}`, title: `Unread ${name} worker` }));
   const prompt = (content, parentId = null) => ({ type: "message", id: "task", parentId, timestamp, message: { role: "user", content } });
   writeSession(parentId, [prompt("Unread parent")]);
   for (const { id, title } of children) {
@@ -26,9 +26,9 @@ function result(status, timestamp) {
 }
 
 export async function checkSubagentUnread(page, { base, fixture }) {
-  const { parentId, children: [finished, failed, old], sessionPath } = fixture;
-  // Only the older sibling appears in the running poll. Both new results are
-  // fast jobs that the poll never saw as live.
+  const { parentId, children: [finished, failed, old, acknowledged], sessionPath } = fixture;
+  // Only the older sibling appears in the running poll. The new results are
+  // from fast jobs that the poll never saw as live.
   const runningRoute = "**/api/agent/running";
   await page.route(runningRoute, async (route) => {
     const response = await route.fetch();
@@ -44,7 +44,7 @@ export async function checkSubagentUnread(page, { base, fixture }) {
     await spinner.waitFor();
     assert.equal(await unread.or(problem).count(), 0, "an older completed result is not newly unread");
 
-    for (const [worker, status] of [[finished, "completed"], [failed, "failed"]]) {
+    for (const [worker, status] of [[finished, "completed"], [failed, "failed"], [acknowledged, "completed"]]) {
       appendFileSync(sessionPath(worker.id), `${JSON.stringify(result(status, new Date().toISOString()))}\n`);
     }
     // External fixture writes do not call the server's invalidate hook.
@@ -60,16 +60,27 @@ export async function checkSubagentUnread(page, { base, fixture }) {
     const agents = page.getByRole("listbox", { name: "Agents", exact: true });
     const openAgents = () => page.keyboard.press("Control+s");
     const workerOption = (worker) => agents.getByRole("option", { name: new RegExp(worker.title) });
-    const successDot = workerOption(finished).getByRole("img", { name: "New session activity", exact: true });
-    const problemName = "Unread sub-agent failure or stop";
-    const failedDot = workerOption(failed).getByRole("img", { name: problemName, exact: true });
-    const agentDots = agents.getByRole("img", { name: /^(New session activity|Unread sub-agent failure or stop)$/ });
+    const markRead = (worker) => agents.getByRole("button", { name: `Mark ${worker.title} as read`, exact: true });
+    const successDot = markRead(finished).locator(".session-tree-unread");
+    const failedDot = workerOption(failed).getByRole("img", { name: "Unread sub-agent failure or stop", exact: true });
+    const blueButtons = agents.getByRole("button", { name: /^Mark .* as read$/ });
     await openAgents();
     await successDot.waitFor();
     await failedDot.waitFor();
-    assert.equal(await agentDots.count(), 2, "only the workers with new results have dots");
+    assert.equal(await blueButtons.count(), 2, "only workers with a new success can be marked read here");
     assert.equal(await successDot.evaluate((dot) => getComputedStyle(dot).backgroundColor), "rgb(8, 145, 178)");
     assert.equal(await failedDot.evaluate((dot) => getComputedStyle(dot).backgroundColor), "rgb(239, 68, 68)");
+
+    const dismissDot = markRead(acknowledged);
+    await dismissDot.click();
+    await dismissDot.waitFor({ state: "detached" });
+    assert.equal(new URL(page.url()).searchParams.get("session"), parentId, "clicking a blue dot keeps the main chat");
+    assert.equal(await page.getByRole("tab", { name: `Sub-agent ${acknowledged.title}`, exact: true }).count(), 0);
+    assert.ok(await workerOption(acknowledged).evaluate((option) => document.activeElement === option));
+    assert.ok(await successDot.isVisible(), "the other success stays unread");
+    assert.ok(await failedDot.isVisible(), "the failed worker stays unread");
+    assert.ok(await problem.isVisible(), "the sidebar still gives the failure priority");
+
     await workerOption(failed).press("Alt+Enter");
     await page.getByRole("tab", { name: `Sub-agent ${failed.title}`, exact: true }).waitFor();
     await unread.waitFor();
@@ -85,8 +96,8 @@ export async function checkSubagentUnread(page, { base, fixture }) {
     assert.ok(await spinner.isVisible());
     await openAgents();
     await workerOption(finished).waitFor();
-    assert.equal(await agentDots.count(), 0, "reading both workers clears their dots in Agents");
-    console.log("PASS: Agents shows separate blue and red subagent dots while the sidebar shows the highest priority");
+    assert.equal(await blueButtons.or(failedDot).count(), 0, "reading the remaining workers clears their dots in Agents");
+    console.log("PASS: a subagent blue dot marks only that worker read without opening it; red still takes priority in the sidebar");
   } finally {
     await page.unroute(runningRoute);
   }

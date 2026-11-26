@@ -171,8 +171,8 @@ export function PencilIcon(props: SidebarIconProps) {
   return <SidebarIcon {...props}><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /></SidebarIcon>;
 }
 
-export function SessionUnreadDot({ label, problem, title }: { label: string; problem: boolean; title?: string }) {
-  return <span className={problem ? "session-tree-unread is-problem" : "session-tree-unread"} role="img" aria-label={label} title={title} />;
+export function SessionUnreadDot({ label, problem, title }: { label?: string; problem: boolean; title?: string }) {
+  return <span className={problem ? "session-tree-unread is-problem" : "session-tree-unread"} role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true} title={title} />;
 }
 
 /** Filled dot: "mark as unread". */

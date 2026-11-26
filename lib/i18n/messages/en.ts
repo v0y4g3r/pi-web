@@ -176,6 +176,7 @@ export const enLocale: LocalePlugin = {
     "sideChat.divider": "Side chat starts here",
     "sideChat.new": "New side chat",
     "agentSwitcher.openInMainChat": "Open in the main chat",
+  "agentSwitcher.markRead": "Mark {title} as read",
     "sideChat.title": "Side chat",
     "sideChat.tabLabel": "Side chat",
     "sideChat.openTab": "Open side chat in side panel",

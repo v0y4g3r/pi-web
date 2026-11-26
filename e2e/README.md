@@ -71,11 +71,13 @@ Coverage:
   Ctrl+A still selects the draft text.
 - Agents shows unread blue and red dots on the individual rows for new
   subagent results. The sidebar gives red priority, even beside the running
-  indicator. Opening the list or the parent does not clear the marks; viewing
-  a subagent clears only its own dot.
+  indicator. The parent doesn't clear its children's marks. Clicking a blue
+  dot marks only that subagent read without opening it; viewing a subagent
+  still clears its own dot.
 - A side chat's background reply replaces the spinner with a blue dot in the
-  sidebar and in an already open Agents list. Reopening the side chat clears
-  it in both places.
+  sidebar and in an already open Agents list. Clicking its dot clears it in
+  both places and records a shared read without opening the chat. The next
+  reply can still be unread, and reopening the chat clears it as before.
 - Ctrl+L follows focus between the main chat and an open side chat (including
   its tab), and opens only that chat's model picker.
 - The model picker, with a synthetic catalog: on a phone, a simulated keyboard

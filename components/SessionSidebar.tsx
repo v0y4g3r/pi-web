@@ -301,6 +301,8 @@ export interface SessionSidebarControl {
   startNewSessionIn(target: NewSessionTarget): void;
   hasSessionListFocus(): boolean;
   focusSessionList(): void;
+  /** Acknowledge one family member's activity without selecting its chat. */
+  markMemberRead(sessionId: string): void;
   /**
    * Opens the folder picker; the validated folder goes to `onPicked`, which
    * decides whether to start there. Focus goes back to `returnFocusTo` when
@@ -825,8 +827,8 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   const readContextRef = useRef(readContext);
   readContextRef.current = readContext;
 
-  // Records on the server that someone looking at a page has seen `ids`. In
-  // the background: a refused write shows no toast, and the next look tries again.
+  // Share reads across browsers. As with viewing a chat, a refused write
+  // shows no toast, and the next look can try again.
   const sendRead = useCallback((ids: readonly string[]) => {
     const inFlight = readsInFlightRef.current;
     const wanted = [...new Set(ids)].filter((id) => !inFlight.has(id));
@@ -1678,6 +1680,16 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
       setSessionSearchOpen(false);
       setArchiveView(false);
     },
+    markMemberRead: (sessionId) => {
+      sendRead([sessionId]);
+      // Clear here even if the browser's clock is behind the server's.
+      setUnreadMarks((prev) => {
+        if (!prev.has(sessionId)) return prev;
+        const next = new Map(prev);
+        next.delete(sessionId);
+        return next;
+      });
+    },
     openFolderForNewSession: (onPicked, returnFocusTo) => {
       folderPickRef.current = onPicked;
       folderReturnFocusRef.current = returnFocusTo;
@@ -1691,7 +1703,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     },
     refreshWorktrees,
     createWorktree,
-  }), [createWorktree, refreshWorktrees, setArchiveView, switchTab]);
+  }), [createWorktree, refreshWorktrees, sendRead, setArchiveView, switchTab]);
 
   // Header "+": a new session in the sidebar's current cwd (worktree).
   const handleNewSession = useCallback(() => {

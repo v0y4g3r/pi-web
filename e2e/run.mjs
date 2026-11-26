@@ -64,8 +64,8 @@ function message(id, parentId, role, content) {
   return { type: "message", id, parentId, timestamp, message: { role, content } };
 }
 
-function writeSession(id, entries, parentSession) {
-  const header = { type: "session", version: 3, id, timestamp, cwd: project, parentSession };
+function writeSession(id, entries, parentSession, cwd = project) {
+  const header = { type: "session", version: 3, id, timestamp, cwd, parentSession };
   writeFileSync(sessionPath(id), [header, ...entries].map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 }
 
@@ -177,8 +177,17 @@ try {
   const directoryPicker = createDirectoryPickerFixtures(agentDir);
   const missingCwdFork = createMissingCwdForkFixtures({ agentDir, sessionDir, timestamp });
   const gitCompare = createGitCompareFixtures(agentDir);
-  const subagentUnread = seedSubagentUnread({ writeSession, sessionPath, timestamp });
-  const sideChatUnread = seedSideChatUnread({ writeSession, sessionPath, timestamp });
+  // The unread fixtures complete out of band. Keep them out of the project
+  // whose history checks click the six rows shown without "Show more".
+  const unreadProject = join(agentDir, "unread-project");
+  mkdirSync(unreadProject);
+  const unreadFixtures = {
+    writeSession: (id, entries, parent) => writeSession(id, entries, parent, unreadProject),
+    sessionPath,
+    timestamp,
+  };
+  const subagentUnread = seedSubagentUnread(unreadFixtures);
+  const sideChatUnread = seedSideChatUnread(unreadFixtures);
 
   const probe = createServer();
   probe.listen(0, "127.0.0.1");

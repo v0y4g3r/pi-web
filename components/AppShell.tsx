@@ -2875,6 +2875,7 @@ export function AppShell() {
                   selectedSessionId={selectedSession.id}
                   runningSessionIds={runningSessionIds}
                   unreadSessions={unreadSessions}
+                  onMarkMemberRead={(sessionId) => sidebarControlRef.current?.markMemberRead(sessionId)}
                   // A pick closes the switcher, so the strip (where it shows) takes over at once.
                   onSelectSession={(session) => {
                     dismissAgentSwitcher();
