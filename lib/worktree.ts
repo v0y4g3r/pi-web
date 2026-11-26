@@ -326,7 +326,8 @@ async function listRegisteredWorktrees(cwd: string): Promise<{ path: string; bra
   for (const line of out.split("\n")) {
     if (line.startsWith("worktree ")) {
       flush();
-      current = { path: toNativePath(line.slice("worktree ".length).trim()) };
+      // Spaces in the registered path identify a different checkout.
+      current = { path: toNativePath(line.slice("worktree ".length)) };
     } else if (line.trim() === "bare" && current && worktrees.length === 0) {
       mainIsBare = true;
     } else if (line.startsWith("branch ") && current) {
@@ -444,7 +445,7 @@ export async function addWorktree(cwd: string, branch: string): Promise<{ path: 
   return { path: worktreePath, branch: trimmed };
 }
 
-export async function removeWorktree(cwd: string, worktreePath: string, force = false): Promise<void> {
+export async function removeWorktree(cwd: string, worktreePath: string, force = false, beforeRemove?: (path: string) => void): Promise<void> {
   const worktrees = await listWorktrees(cwd);
   // Git reports worktrees by their real path; the caller's may run through a link
   // (macOS's /var and /tmp are links to /private/...).
@@ -452,8 +453,9 @@ export async function removeWorktree(cwd: string, worktreePath: string, force = 
   if (!target) throw new Error(`Not a worktree of this repository: ${worktreePath}`);
   if (target.isMain) throw new Error("Cannot remove the main worktree");
 
+  beforeRemove?.(target.path);
   try {
-    await git(cwd, ["worktree", "remove", ...(force ? ["--force"] : []), target.path]);
+    await git(cwd, ["worktree", "remove", ...(force ? ["--force"] : []), "--", target.path]);
   } catch (error) {
     throw new Error(extractGitError(error));
   }

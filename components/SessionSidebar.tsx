@@ -4,6 +4,8 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useState, useCallback,
 import type { SessionInfo } from "@/lib/types";
 import { listSessionFamilies, type SessionFamily, isHiddenRelation } from "@/lib/session-family";
 import { clearDraft } from "@/lib/draft-store";
+import { deleteSessionMember } from "@/lib/session-delete-client";
+import { findSessionWorktrees, type RunSessionWorktreeAction, type SessionWorktree } from "@/lib/session-worktrees";
 import { dispatchSessionRowContextMenu } from "@/lib/session-row-context-menu";
 import { newSessionDeepLink, sessionDeepLink } from "@/lib/session-links";
 import { getProjectActivity, getRecentProjects } from "@/lib/project-groups";
@@ -119,6 +121,7 @@ import { FileExplorer, type FileExplorerHandle, type FileExplorerToast } from ".
 import { PiWebTitle } from "./PiWebTitle";
 import { ProjectWorktreePicker, type ProjectWorktreePickerHandle, type WorktreeRemoval } from "./ProjectWorktreePicker";
 import { SessionSearch } from "./SessionSearch";
+import { SessionWorktreeDialog, type SessionWorktreeDecision } from "./SessionWorktreeDialog";
 import { selectableSessionRows, SessionTree, sessionRowTitle, type SessionTreeReveal } from "./SessionTree";
 import { SidebarMenu, SidebarMenuQuestion, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
 import { SidebarToast, type SidebarToastAction, type SidebarToastData } from "./SidebarToast";
@@ -305,6 +308,7 @@ export interface SessionSidebarControl {
   focusSessionList(): void;
   /** Acknowledge one family member's activity without selecting its chat. */
   markMemberRead(sessionId: string): void;
+  runSessionWorktreeAction: RunSessionWorktreeAction;
   /**
    * Opens the folder picker; the validated folder goes to `onPicked`, which
    * decides whether to start there. Focus goes back to `returnFocusTo` when
@@ -1493,6 +1497,8 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
       ?? worktreeState.worktrees.find((worktree) => worktree.isMain)
     : undefined;
   const currentWorktreePath = currentWorktree?.path ?? null;
+  const currentWorktreePathRef = useRef(currentWorktreePath);
+  currentWorktreePathRef.current = currentWorktreePath;
 
   // `purpose`: who asked, the folder picker's opener by default ("Use default directory" names its own).
   const commitCustomPath = useCallback(async (candidate?: string, { remember = true, purpose = customPathOpen } = {}) => {
@@ -1597,25 +1603,74 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
 
   // The files tab's remove button. A checkout with changes answers "dirty",
   // and the picker asks before retrying with force.
-  const handleRemoveWorktree = useCallback(async (project: ProjectChoice, path: string, force: boolean): Promise<WorktreeRemoval> => {
+  const handleRemoveWorktree = useCallback(async (project: Pick<ProjectChoice, "root">, path: string, force: boolean): Promise<WorktreeRemoval> => {
     try {
       const res = await fetch("/api/worktrees", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cwd: project.root, path, force }),
       });
-      const data = await res.json().catch(() => ({})) as { error?: string; dirty?: boolean };
-      if (!res.ok) {
+      const data = await res.json().catch(() => ({})) as { error?: string; dirty?: boolean; code?: string; success?: boolean };
+      if (!res.ok || data.success !== true) {
         if (data.dirty && !force) return "dirty";
-        return { error: data.error ?? `HTTP ${res.status}` };
+        return { error: data.code === "worktree-busy" ? t("sidebar.worktreeBusy") : data.error ?? `HTTP ${res.status}` };
       }
-      if (currentWorktreePath === path) setSelectedCwd(project.root);
+      if (currentWorktreePathRef.current === path) setSelectedCwd(project.root);
       setWtRefreshKey((k) => k + 1);
       return "removed";
     } catch (e) {
       return { error: errorMessage(e) };
     }
-  }, [currentWorktreePath]);
+  }, [t]);
+
+  const removeConfirmedWorktrees = useCallback(async (selected: readonly SessionWorktree[], completedIds: readonly string[]) => {
+    const completed = new Set(completedIds);
+    const errors: string[] = [];
+    for (const checkout of selected) {
+      if (!checkout.sessionIds.every((id) => completed.has(id))) {
+        errors.push(t("sidebar.sessionWorktreeRetained", { path: checkout.path }));
+        continue;
+      }
+      const removal = await handleRemoveWorktree(checkout, checkout.path, false);
+      if (removal !== "removed") errors.push(t("sidebar.sessionWorktreeRemoveFailed", {
+        path: checkout.path,
+        error: removal === "dirty" ? t("sidebar.sessionWorktreeDirty") : removal.error,
+      }));
+    }
+    return errors;
+  }, [handleRemoveWorktree, t]);
+
+  const [worktreeDecision, setWorktreeDecision] = useState<SessionWorktreeDecision | null>(null);
+  const worktreeDecisionPending = useRef(false);
+  const runSessionWorktreeAction = useCallback<RunSessionWorktreeAction>(async (action, sessions, apply) => {
+    if (!sessions.some((session) => session.isWorktree && !session.transient)) {
+      await apply();
+      return;
+    }
+    if (worktreeDecisionPending.current) return;
+    worktreeDecisionPending.current = true;
+    try {
+      const worktrees = await findSessionWorktrees(sessions).catch((error: unknown) => {
+        showToast(t("sidebar.sessionWorktreeLookupFailed", { error: String(error) }));
+        return null;
+      });
+      if (!worktrees) return;
+      if (worktrees.length === 0) {
+        await apply();
+        return;
+      }
+      await new Promise<void>((resolve) => setWorktreeDecision({
+        action,
+        sessionCount: sessions.length,
+        worktrees,
+        // Failed or skipped session operations must not remove their checkouts.
+        apply: async (selected) => removeConfirmedWorktrees(selected, await apply()),
+        onClose: () => { setWorktreeDecision(null); resolve(); },
+      }));
+    } finally {
+      worktreeDecisionPending.current = false;
+    }
+  }, [removeConfirmedWorktrees, showToast, t]);
 
   const refreshWorktrees = useCallback(() => setWtRefreshKey((k) => k + 1), []);
 
@@ -1705,7 +1760,8 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     },
     refreshWorktrees,
     createWorktree,
-  }), [createWorktree, refreshWorktrees, sendRead, setArchiveView, switchTab]);
+    runSessionWorktreeAction,
+  }), [createWorktree, refreshWorktrees, runSessionWorktreeAction, sendRead, setArchiveView, switchTab]);
 
   // Header "+": a new session in the sidebar's current cwd (worktree).
   const handleNewSession = useCallback(() => {
@@ -2104,9 +2160,10 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     });
   }, []);
 
-  const archiveFamilies = useCallback((families: readonly SessionFamily[]) => {
-    const archivable = families.filter((family) => !family.root.transient);
-    if (archivable.length === 0) return;
+  const archiveFamilies = useCallback(async (families: readonly SessionFamily[]): Promise<string[]> => {
+    const { runningSessionIds, unreadMarks, unreadSessionIds } = readContextRef.current;
+    const archivable = families.filter((family) => !family.root.transient && !familyIds(family).some((id) => runningSessionIds.has(id)));
+    if (archivable.length === 0) return [];
     const snapshot = snapshotUiState(archivable.map((family) => family.root.id));
     // Archived means dealt with: its unread markers go, and Undo brings them back.
     const memberIds = archivable.flatMap((family) => familyIds(family));
@@ -2117,15 +2174,14 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     // A request carries at most MAX_SESSION_UI_IDS_PER_REQUEST families, so a
     // big "Archive sessions older than 7 days" goes in parts; the write queue
     // of useSessionUiState keeps them, and an Undo after them, in order.
-    for (const part of chunkForSessionUiRequests(archivable)) {
+    const writes = chunkForSessionUiRequests(archivable).map(async (part) => {
       const ids = part.map((family) => family.root.id);
-      void applyUiState({ action: "set", ids, archived: true }).then((ok) => {
-        // A refused part is back in the tree (rolled back): so are its markers.
-        if (ok || unreadBefore.length === 0) return;
-        const partIds = new Set(part.flatMap((family) => familyIds(family)));
-        restoreUnread(unreadBefore.filter(([id]) => partIds.has(id)));
-      });
-    }
+      if (await applyUiState({ action: "set", ids, archived: true })) return ids;
+      // A refused part is back in the tree (rolled back): so are its markers.
+      const partIds = new Set(part.flatMap((family) => familyIds(family)));
+      restoreUnread(unreadBefore.filter(([id]) => partIds.has(id)));
+      return [];
+    });
     if (unreadBefore.length > 0) {
       setUnreadMarks((prev) => {
         const next = new Map(prev);
@@ -2151,14 +2207,18 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
       },
       { id: "view", label: t("sidebar.viewArchive"), onClick: () => openArchiveView() },
     ]);
-  }, [applyUiState, focusAfterCommit, familyRowButton, openArchiveView, restoreUnread, showToast, snapshotUiState, t, unreadMarks, unreadSessionIds]);
+    return (await Promise.all(writes)).flat();
+  }, [applyUiState, focusAfterCommit, familyRowButton, openArchiveView, restoreUnread, showToast, snapshotUiState, t]);
 
-  // The row's archive button. A running family would come straight back, so
-  // it is not archived (the row offers no button for it either).
+  const requestArchiveFamilies = useCallback((families: readonly SessionFamily[]) => {
+    void runSessionWorktreeAction("archive", families.map(({ root }) => root), () => archiveFamilies(families));
+  }, [archiveFamilies, runSessionWorktreeAction]);
+
+  // A running family would come straight back: wait for its run to finish.
   const archiveFamily = useCallback((family: SessionFamily) => {
     if (familyIds(family).some((id) => runningSessionIds.has(id))) return;
-    archiveFamilies([family]);
-  }, [archiveFamilies, runningSessionIds]);
+    requestArchiveFamilies([family]);
+  }, [requestArchiveFamilies, runningSessionIds]);
 
   // Out of the archive: one row's Restore, or an archive menu's Restore all
   // (in parts, as a bulk archive goes; Undo after them, in order).
@@ -2235,31 +2295,40 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     if (request) void applyUiState(request);
   }, [applyUiState, endProjectRename]);
 
-  const performDelete = useCallback(async (family: SessionFamily) => {
-    const session = family.root;
-    if (session.transient) return;
+  const performDelete = useCallback(async (session: SessionInfo): Promise<string[]> => {
+    if (session.transient) return [];
     setConfirmDeleteRootId((current) => (current === session.id ? null : current));
     try {
-      // The server deletes the family's subagent sessions with it.
-      const res = await fetch(`/api/sessions/${encodeURIComponent(session.id)}`, { method: "DELETE" });
-      // Drafts are kept in this browser's storage: they go with their sessions.
-      if (res.ok) [session, ...family.subagents].forEach((member) => clearDraft(member.id));
-      onSessionDeleted?.(session.id);
+      const outcome = await deleteSessionMember(session.id, t);
+      if ("error" in outcome) {
+        showToast(t("sidebar.deleteFailed", { error: outcome.error }));
+        return [];
+      }
+      for (const id of outcome.deleted) {
+        clearDraft(id);
+        onSessionDeleted?.(id);
+      }
       void loadSessions();
-    } catch {
-      // The row stays; the next refresh shows what happened.
+      return outcome.deleted;
+    } catch (error) {
+      showToast(t("sidebar.deleteFailed", { error: String(error) }));
+      return [];
     }
-  }, [loadSessions, onSessionDeleted]);
+  }, [loadSessions, onSessionDeleted, showToast, t]);
 
-  // Only Shift skips the confirmation (Shift+click, Shift+Enter or Shift+D in the menu).
+  const confirmFamilyDelete = useCallback(({ root }: SessionFamily) => {
+    void runSessionWorktreeAction("delete", [root], () => performDelete(root));
+  }, [performDelete, runSessionWorktreeAction]);
+
+  // Shift skips the session confirmation, never the linked worktree choice.
   const requestDelete = useCallback((family: SessionFamily, shiftKey: boolean) => {
     if (shiftKey) {
-      void performDelete(family);
+      confirmFamilyDelete(family);
     } else {
       setRenamingRootId(null);
       setConfirmDeleteRootId(family.root.id);
     }
-  }, [performDelete]);
+  }, [confirmFamilyDelete]);
 
   // The session open in the chat has its row in view, however it was opened
   // (#1595): a row click, a search pick, a fork, a reload or a link
@@ -2528,11 +2597,11 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
 
   const archiveOlderSessions = useCallback((project: SidebarProject) => {
     const ids = familiesToArchive(treeSelectionInput, project.key, ARCHIVE_OLDER_THAN_MS, Date.now());
-    archiveFamilies(ids.flatMap((id) => {
+    requestArchiveFamilies(ids.flatMap((id) => {
       const family = familyByRootId.get(id);
       return family ? [family] : [];
     }));
-  }, [archiveFamilies, familyByRootId, treeSelectionInput]);
+  }, [familyByRootId, requestArchiveFamilies, treeSelectionInput]);
 
   // A project's "Delete all sessions…" (and the archive's deletes): the menu
   // turns into its question, focus on Cancel (the sheet's on a phone), so
@@ -2545,9 +2614,8 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   }, []);
 
   const deletingRunsRef = useRef(new Set<string>());
-  const deleteFamilyIds = useCallback(async (runKey: string, ids: readonly string[], focusTarget: () => HTMLElement | null) => {
-    setMenu(null);
-    if (ids.length === 0 || deletingRunsRef.current.has(runKey)) return;
+  const deleteFamilyIds = useCallback(async (runKey: string, ids: readonly string[], focusTarget: () => HTMLElement | null): Promise<string[]> => {
+    if (ids.length === 0 || deletingRunsRef.current.has(runKey)) return [];
     deletingRunsRef.current.add(runKey);
     showToast(t("sidebar.deletingSessions"));
     try {
@@ -2561,21 +2629,31 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
       void loadSessions().then(() => focusAfterCommit(focusTarget));
       if (outcome.error !== null) {
         showToast(t("sidebar.deleteFailed", { error: outcome.error }));
-        return;
+        return outcome.deletedRoots;
       }
       const count = outcome.deletedRoots.length;
       const parts = [count === 1 ? t("sidebar.deletedOneToast") : t("sidebar.deletedManyToast", { count })];
       if (outcome.running.length > 0) parts.push(t("sidebar.keptRunningToast", { count: outcome.running.length }));
       showToast(parts.join(" · "));
+      return outcome.deletedRoots;
     } finally {
       deletingRunsRef.current.delete(runKey);
     }
   }, [focusAfterCommit, loadSessions, onSessionDeleted, showToast, t]);
 
+  const requestDeleteFamilyIds = useCallback((runKey: string, ids: readonly string[], focusTarget: () => HTMLElement | null) => {
+    setMenu(null);
+    const sessions = ids.flatMap((id) => {
+      const family = familyByRootId.get(id);
+      return family ? [family.root] : [];
+    });
+    void runSessionWorktreeAction("delete", sessions, () => deleteFamilyIds(runKey, ids, focusTarget));
+  }, [deleteFamilyIds, familyByRootId, runSessionWorktreeAction]);
+
   const deleteAllProjectSessions = useCallback((project: SidebarProject) => {
     const { ids } = familiesToDelete(treeSelectionInput, project.key);
-    void deleteFamilyIds(`project:${project.key}`, ids, () => groupHeaderButton(project.key));
-  }, [deleteFamilyIds, groupHeaderButton, treeSelectionInput]);
+    requestDeleteFamilyIds(`project:${project.key}`, ids, () => groupHeaderButton(project.key));
+  }, [groupHeaderButton, requestDeleteFamilyIds, treeSelectionInput]);
 
   // The archive's own menus: a project header's ⋯ (Restore all, Delete
   // all…) and the bar's (fold every project, Restore all, the two deletes).
@@ -2619,8 +2697,8 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   const deleteArchived = useCallback((scope: ArchiveDeleteScope | { projectKey: string }) => {
     const ids = archiveDeleteIds(scope);
     const runKey = typeof scope === "string" ? `archive:${scope}` : `archive-project:${scope.projectKey}`;
-    void deleteFamilyIds(runKey, ids, () => (typeof scope === "string" ? archiveHeaderButton(null) : archiveHeaderButton(scope.projectKey)));
-  }, [archiveDeleteIds, archiveHeaderButton, deleteFamilyIds]);
+    requestDeleteFamilyIds(runKey, ids, () => (typeof scope === "string" ? archiveHeaderButton(null) : archiveHeaderButton(scope.projectKey)));
+  }, [archiveDeleteIds, archiveHeaderButton, requestDeleteFamilyIds]);
 
   // Folding the archive's projects: one header, or (Alt+click, the bar's
   // menu) every one of them. Saved per browser, the newest choice last.
@@ -3154,7 +3232,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     onRenameCancel: () => setRenamingRootId(null),
     onRenameProjectCommit: commitProjectRename,
     onRenameProjectCancel: () => { if (renamingProjectKey) endProjectRename(renamingProjectKey); },
-    onDeleteConfirm: (family: SessionFamily) => { void performDelete(family); },
+    onDeleteConfirm: confirmFamilyDelete,
     onDeleteCancel: () => {
       const rootId = confirmDeleteRootId;
       setConfirmDeleteRootId(null);
@@ -3716,6 +3794,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
       >
         {menuBody}
       </SidebarMenu>
+      {worktreeDecision && <SessionWorktreeDialog decision={worktreeDecision} />}
       <SidebarToast toast={toast} onDismiss={() => setToast(null)} dismissLabel={t("sidebar.dismiss")} />
     </div>
   );

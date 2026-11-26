@@ -30,6 +30,7 @@ import { checkSessionListKeyboard } from "./session-list-keyboard.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
 import { checkSessionTransport } from "./session-transport.mjs";
 import { checkNewSessionWorktreeMenu, checkProjectNavigation, createProjectNavigationFixtures } from "./project-navigation.mjs";
+import { checkDirtySessionWorktree, checkSessionWorktreeCleanup, seedSessionWorktreeCleanup } from "./session-worktree-cleanup.mjs";
 import { checkDirectoryPicker, createDirectoryPickerFixtures } from "./directory-picker.mjs";
 import { checkMissingCwdFork, createMissingCwdForkFixtures } from "./missing-cwd-fork.mjs";
 
@@ -293,6 +294,8 @@ try {
     console.log("PASS: external session-file appends are visible on force/mount reads");
   }
 
+  const worktreeCleanup = seedSessionWorktreeCleanup({ agentDir, writeSession, sessionPath, message });
+  await api("/api/sessions?force=1");
   browser = await chromium.launch();
   context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "en-US", isMobile: true, hasTouch: true });
   await context.tracing.start({ screenshots: true, snapshots: true });
@@ -314,6 +317,7 @@ try {
   } finally {
     await deleteSession(markdownSide.id);
   }
+  await checkDirtySessionWorktree(page, { base, fixture: worktreeCleanup });
   await context.tracing.stop();
   await context.close();
   context = undefined;
@@ -335,6 +339,8 @@ try {
   await checkSideChatUnread(page, { base, fixture: sideChatUnread });
   await page.goto(`${base}/?session=${RICH}`, { waitUntil: "domcontentloaded" });
   await checkAssistantMarkdownSource(page, { markdown: richMarkdown });
+  await checkSessionWorktreeCleanup(page, { base, fixture: worktreeCleanup });
+  await deleteSession(worktreeCleanup.dirty.id);
   await context.tracing.stop();
   await context.close();
   context = undefined;

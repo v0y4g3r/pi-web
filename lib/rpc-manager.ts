@@ -27,6 +27,7 @@ import { realPathOrResolved } from "./paths";
 import { getProjectTrustStatus, projectTrustReloadOptions } from "./project-trust";
 import { notifySessionComplete } from "./web-push";
 import { hasActiveSessionLivenessProvider } from "./session-liveness";
+import { isPathWithinRoots } from "./path-security";
 import type { SlashCommandInfo } from "@earendil-works/pi-coding-agent";
 import type { AgentSessionLike, ExtensionUiContextLike, ToolInfo } from "./pi-types";
 import type {
@@ -3496,6 +3497,19 @@ export function hasBusyRpcSessionForCwd(cwd: string): boolean {
   return Array.from(getRegistry().values()).some(
     (session) => realPathOrResolved(session.cwd) === targetCwd && session.isRunning(),
   );
+}
+
+/** A checkout removal also affects sessions whose cwd is inside it. */
+export function hasBusyRpcSessionInWorktree(path: string): boolean {
+  const roots = new Set([realPathOrResolved(path)]);
+  for (const cwd of getStartingSessionCwds().keys()) {
+    if (isPathWithinRoots(cwd, roots)) return true;
+  }
+  for (const [id, session] of getRegistry()) {
+    if ((session.isRunning() || session.hasPendingMutation?.() || getLiveSubagentStatus(id) !== undefined)
+      && isPathWithinRoots(realPathOrResolved(session.cwd), roots)) return true;
+  }
+  return false;
 }
 
 export async function destroyRpcSessionsForCwd(cwd: string): Promise<number> {

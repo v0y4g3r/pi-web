@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
+import { scratchRepo } from "../lib/__fixtures__/scratch-git-repo.mjs";
+import { showSidebarSessions } from "./sidebar.mjs";
+
+export function seedSessionWorktreeCleanup({ agentDir, writeSession, sessionPath, message }) {
+  const repo = scratchRepo(realpathSync(agentDir));
+  repo.write("keep.txt", "committed\n");
+  repo.commit("test checkout");
+  const seed = (suffix, cwd) => {
+    const id = `e2e-worktree-cleanup-${suffix}`;
+    const question = message("question", null, "user", `Worktree cleanup: ${suffix}`);
+    writeSession(id, [{ ...question, timestamp: "2020-01-01T00:00:00.000Z" }], undefined, cwd);
+    return { id, cwd, log: sessionPath(id), branch: `test/${suffix}` };
+  };
+  const root = seed("main", realpathSync(repo.root));
+  const clean = seed("clean", join(realpathSync(agentDir), "checkout clean 中文"));
+  const dirty = seed("dirty", join(realpathSync(agentDir), "checkout with a local edit"));
+  for (const { cwd, branch } of [clean, dirty]) repo.git("worktree", "add", "-b", branch, cwd);
+  writeFileSync(join(dirty.cwd, "keep.txt"), "local edit\n");
+  return { repo, root, clean, dirty };
+}
+
+const row = (page, id) => page.locator(`[data-row-key="session:group:${id}"]`);
+const archive = (target) => target.getByRole("button", { name: "Archive", exact: true });
+
+async function openCleanupSidebar(page, base, session) {
+  await page.goto(`${base}/?session=${session.id}`, { waitUntil: "domcontentloaded" });
+  await page.locator('[data-entry-id="question"]').waitFor();
+  const show = page.getByRole("button", { name: "Show sidebar", exact: true });
+  await show.or(page.getByRole("button", { name: "Hide sidebar", exact: true })).waitFor();
+  if (await show.isVisible()) await show.click();
+  await showSidebarSessions(page);
+}
+
+async function archiveReply(page, session, button) {
+  const [response] = await Promise.all([
+    page.waitForResponse((res) => {
+      if (!res.url().endsWith("/api/sessions/ui-state") || res.request().method() !== "POST") return false;
+      const request = res.request().postDataJSON();
+      return request.archived === true && request.ids.includes(session.id);
+    }),
+    button.click(),
+  ]);
+  return response;
+}
+
+async function requestDelete(page, session, options) {
+  const sessionRow = row(page, session.id);
+  await sessionRow.click({ button: "right" });
+  await page.getByRole("menuitem", { name: /^Delete/ }).click(options);
+  return sessionRow.getByRole("button", { name: "Delete", exact: true });
+}
+
+async function checkBulkArchiveWorktree(page, { root, dirty, repo }) {
+  // The phone check left this test checkout intact; discard the fixture edit only.
+  repo.git("-C", dirty.cwd, "restore", "--", "keep.txt");
+  const name = basename(root.cwd);
+  const list = page.locator("#session-sidebar-panel-sessions");
+  await list.getByRole("button", { name, exact: true }).hover();
+  await list.getByRole("button", { name: `${name} actions`, exact: true }).click();
+  await page.getByRole("menuitem", { name: /Archive sessions older than 7 days/ }).click();
+  const choice = page.getByRole("dialog", { name: "Archive sessions (2)", exact: true });
+  await choice.getByRole("checkbox", { name: dirty.cwd, exact: true }).check();
+  assert.equal(await choice.getByRole("checkbox").count(), 1, "the main checkout is not a bulk cleanup option");
+  assert.ok((await archiveReply(page, dirty, archive(choice))).ok());
+  await choice.waitFor({ state: "hidden" });
+  assert.equal(existsSync(dirty.cwd), false);
+  assert.ok(existsSync(dirty.log), "an opted-in archive keeps the saved session");
+  repo.git("show-ref", "--verify", `refs/heads/${dirty.branch}`);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await row(page, root.id).waitFor();
+  assert.equal(existsSync(dirty.cwd), false, "archive Undo restores visibility, not the checkout");
+  console.log("PASS: bulk archive removes only a checked linked worktree, retaining its sessions and branch");
+}
+
+export async function checkSessionWorktreeCleanup(page, { base, fixture }) {
+  const { root, clean, repo } = fixture;
+  await openCleanupSidebar(page, base, root);
+  const choice = page.getByRole("dialog", { name: /^(Archive|Delete) sessions/ });
+  const rootRow = row(page, root.id);
+  await rootRow.hover();
+  assert.ok((await archiveReply(page, root, archive(rootRow))).ok());
+  assert.equal(await choice.count(), 0, "the main checkout never gets a worktree question");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+
+  const cleanRow = row(page, clean.id);
+  await cleanRow.hover();
+  await archive(cleanRow).click();
+  const checkbox = choice.getByRole("checkbox", { name: realpathSync(clean.cwd), exact: true });
+  await checkbox.waitFor();
+  assert.equal(await checkbox.isChecked(), false, "checkout removal is unchecked by default");
+  await checkbox.check();
+  await page.keyboard.press("Escape");
+  await choice.waitFor({ state: "hidden" });
+  await cleanRow.waitFor();
+  assert.ok(existsSync(clean.cwd));
+
+  await cleanRow.hover();
+  await archive(cleanRow).click();
+  await checkbox.waitFor();
+  assert.equal(await checkbox.isChecked(), false, "a cancelled choice does not persist");
+  assert.ok((await archiveReply(page, clean, archive(choice))).ok());
+  await choice.waitFor({ state: "hidden" });
+  assert.ok(existsSync(clean.cwd), "confirming without opting in only archives");
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+
+  await cleanRow.getByRole("link").click();
+  await page.waitForURL((url) => url.searchParams.get("session") === clean.id);
+  // Shift skips the old session question, never the optional worktree choice.
+  await requestDelete(page, clean, { modifiers: ["Shift"] });
+  await checkbox.check();
+  await choice.getByRole("button", { name: "Delete", exact: true }).click();
+  await choice.waitFor({ state: "hidden" });
+  assert.equal(existsSync(clean.log), false);
+  assert.equal(existsSync(clean.cwd), false);
+  repo.git("show-ref", "--verify", `refs/heads/${clean.branch}`);
+
+  await checkBulkArchiveWorktree(page, fixture);
+  const confirmRootDelete = await requestDelete(page, root);
+  const [rootDeleted] = await Promise.all([
+    page.waitForResponse((res) => res.url().endsWith(`/api/sessions/${root.id}`) && res.request().method() === "DELETE"),
+    confirmRootDelete.click(),
+  ]);
+  assert.ok(rootDeleted.ok());
+  assert.equal(await choice.count(), 0);
+  assert.ok(existsSync(join(root.cwd, "keep.txt")));
+  console.log("PASS: archive/delete asks only for linked checkouts, defaults to keep, and removes only after opt-in");
+}
+
+export async function checkDirtySessionWorktree(page, { base, fixture }) {
+  const { dirty } = fixture;
+  await openCleanupSidebar(page, base, dirty);
+  await row(page, dirty.id).getByRole("button", { name: "More actions", exact: true }).tap();
+  await page.getByRole("menuitem", { name: /^Archive\b/ }).tap();
+  const choice = page.getByRole("dialog", { name: "Archive sessions (1)", exact: true });
+  const checkbox = choice.getByRole("checkbox", { name: realpathSync(dirty.cwd), exact: true });
+  await checkbox.tap();
+  assert.ok((await archiveReply(page, dirty, archive(choice))).ok());
+  const alert = choice.getByRole("alert");
+  await alert.getByText(/Git found local changes or submodules/).waitFor();
+  assert.ok((await alert.textContent()).includes(realpathSync(dirty.cwd)));
+  assert.ok(existsSync(dirty.log));
+  assert.ok(existsSync(dirty.cwd), "the opt-in never forces removal of local changes");
+  await choice.getByRole("button", { name: "Close", exact: true }).tap();
+  await row(page, dirty.id).waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Undo", exact: true }).tap();
+  await row(page, dirty.id).waitFor();
+  console.log("PASS: a phone can archive while Git keeps the dirty worktree and reports its path");
+}

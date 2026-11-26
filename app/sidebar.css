@@ -627,6 +627,70 @@ a.session-tree-main {
   height: var(--row-button);
 }
 
+.session-worktree-dialog {
+  width: min(440px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-panel);
+  color: var(--text);
+  font-size: 13px;
+}
+.session-worktree-dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+.session-worktree-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 650;
+}
+.session-worktree-dialog p {
+  margin: 8px 0;
+  color: var(--text-muted);
+}
+.session-worktree-paths {
+  display: grid;
+  gap: 4px;
+}
+.session-worktree-paths label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px;
+  min-height: 32px;
+  border-radius: 5px;
+  background: var(--bg);
+  cursor: pointer;
+}
+.session-worktree-paths input {
+  flex: none;
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.session-worktree-paths code {
+  white-space: pre-wrap;
+}
+.session-worktree-paths code,
+.session-worktree-errors {
+  overflow-wrap: anywhere;
+}
+.session-worktree-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.session-worktree-buttons button {
+  height: 34px;
+}
+.session-worktree-buttons button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
 /* Project group header: a section header over its rows, not one more row:
    the chevron in its column, the name bold in the label color and starting
    where the titles do (the text color for the current project or on hover);

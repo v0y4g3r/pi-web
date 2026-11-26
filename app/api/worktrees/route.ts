@@ -4,6 +4,9 @@ import { addWorktree, findCurrentWorktreePath, listWorktrees, removeWorktree, re
 import { allowFileRoot, getAllowedFileRoots, isExistingFilePathAllowed, isFilePathAllowed } from "@/lib/file-access";
 import { projectIdentityKey } from "@/lib/project-identity";
 import { errorMessage } from "@/lib/errors";
+import { hasBusyRpcSessionInWorktree } from "@/lib/rpc-manager";
+
+class WorktreeBusyError extends Error {}
 
 /** Same gate as /api/files: only session cwds / project roots / explicitly
  *  allowed dirs may be inspected or mutated through this endpoint. */
@@ -104,10 +107,13 @@ export async function DELETE(req: Request) {
     const denied = await checkCwdAllowed(body.cwd);
     if (denied) return denied;
 
-    await removeWorktree(body.cwd, body.path, body.force === true);
+    await removeWorktree(body.cwd, body.path, body.force === true, (path) => {
+      if (hasBusyRpcSessionInWorktree(path)) throw new WorktreeBusyError("Wait for active sessions in this worktree to finish.");
+    });
     return NextResponse.json({ success: true });
   } catch (error) {
     const message = errorMessage(error);
+    if (error instanceof WorktreeBusyError) return NextResponse.json({ error: message, code: "worktree-busy" }, { status: 409 });
     // Git refuses some worktree removals without --force, including worktrees
     // with submodule state. Surface that so the UI can offer confirmation.
     const dirty = worktreeRemovalRequiresForce(message);

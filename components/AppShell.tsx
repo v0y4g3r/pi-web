@@ -1696,6 +1696,18 @@ export function AppShell() {
     return null;
   }, [translate]);
 
+  const deleteMemberWithWorktreeChoice = async (sessionId: string, root: SessionInfo): Promise<string | null> => {
+    const member = sessionCatalog.find((session) => session.id === sessionId);
+    const sidebar = sidebarControlRef.current;
+    if (!member || !sidebar) return handleDeleteMember(sessionId, root);
+    let error: string | null = null;
+    await sidebar.runSessionWorktreeAction("delete", [member], async () => {
+      error = await handleDeleteMember(sessionId, root);
+      return error ? [] : [sessionId];
+    });
+    return error;
+  };
+
   // One session, one chat: opening a subagent or side chat in the main chat closes its tab.
   const selectedSessionId = selectedSession?.id;
   useEffect(() => {
@@ -2907,7 +2919,7 @@ export function AppShell() {
                   onToggleSubagentTab={handleToggleSubagentTab}
                   onOpenMemberTab={handleOpenMemberTabFromKeyboard}
                   onNewSideChat={() => handleNewSideChat(activeSessionFamily.root.id)}
-                  onDeleteMember={(sessionId) => handleDeleteMember(sessionId, activeSessionFamily.root)}
+                  onDeleteMember={(sessionId) => deleteMemberWithWorktreeChoice(sessionId, activeSessionFamily.root)}
                 />
               )}
               {activeTopPanel === "system" && (

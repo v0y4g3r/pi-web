@@ -133,16 +133,17 @@ test("a deleted family's stored drafts go with it, only once the server deleted 
     const deleted = [];
     const performDelete = vm.runInNewContext(code, {
       useCallback: (callback) => callback,
-      encodeURIComponent,
-      fetch: async () => ({ ok }),
+      deleteSessionMember: async () => ok ? { deleted: ["main", "side", "worker"] } : { error: "request failed" },
+      showToast() {},
+      t: (key) => key,
       clearDraft: (id) => cleared.push(id),
       onSessionDeleted: (id) => deleted.push(id),
       setConfirmDeleteRootId() {},
       loadSessions: async () => {},
     });
-    await performDelete({ root: session("main"), subagents: [session("side"), session("worker")] });
+    await performDelete(session("main"));
     assert.deepEqual(cleared, ok ? ["main", "side", "worker"] : []);
-    assert.deepEqual(deleted, ["main"]);
+    assert.deepEqual(deleted, cleared, "failed deletes must not close the chat");
   }
   // A project's Delete all sessions clears what the server says it deleted.
   assert.match(callbackBody("deleteFamilyIds"), /for \(const id of outcome\.deleted\) \{\s*clearDraft\(id\);/);
@@ -151,7 +152,7 @@ test("a deleted family's stored drafts go with it, only once the server deleted 
 test("only Shift skips the session deletion confirmation", () => {
   assert.match(
     callbackBody("requestDelete"),
-    /if \(shiftKey\) \{\s*void performDelete\(family\);\s*\} else \{[\s\S]*?setConfirmDeleteRootId\(family\.root\.id\);/,
+    /if \(shiftKey\) \{\s*confirmFamilyDelete\(family\);\s*\} else \{[\s\S]*?setConfirmDeleteRootId\(family\.root\.id\);/,
   );
 });
 

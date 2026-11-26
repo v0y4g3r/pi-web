@@ -68,6 +68,11 @@ Coverage:
 - The new-session worktree dropdown fits a long branch name on desktop and
   wraps it in the mobile sheet without clipping it. Both select the real
   linked checkout from the fixture.
+- Archive and Delete ask about an existing linked checkout, never the main
+  checkout. Cancel and the unchecked default preserve it. Opting in can
+  remove a clean checkout without deleting its branch. Bulk archive leaves
+  history intact, and Undo does not recreate the checkout. On touch, a
+  checkout with local edits stays after archive and the dialog says why.
 - Ctrl+B opens or focuses Sessions, and hides the sidebar when the list has
   focus. Up/Down moves focus without navigating; Enter opens the session
   in place, dismisses the mobile drawer and puts the caret in its composer.
