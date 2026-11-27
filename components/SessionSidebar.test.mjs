@@ -99,18 +99,19 @@ test("scrolling keeps the focused session and the viewport mounted without expan
   }
 });
 
-test("subagents fold into their main session row, which carries their running, unread and selected state", () => {
+test("a subagent's unread failure stays on the main session row while the subagent is running again", () => {
   const child = session("child", { relation: { kind: "subagent", parentSessionId: "main", profile: "explore", description: "", status: "running" } });
   const { rows } = buildSessionTree(treeInput({
     sessions: [session("main"), child],
     runningIds: new Set(["child"]),
     unreadIds: new Set(["child"]),
+    unreadProblemIds: new Set(["child"]),
     selectedSessionId: "child",
     currentProject: { key: "/work/alpha", root: "/work/alpha" },
   }));
   const sessionRows = rows.filter((row) => row.kind === "session");
   assert.deepEqual(sessionRows.map((row) => row.family.root.id), ["main"]);
-  assert.deepEqual(sessionRows[0].status, { running: true, awaiting: false, unread: true, unreadMember: "activity", selected: true, transient: false });
+  assert.deepEqual(sessionRows[0].status, { running: true, awaiting: false, unread: true, unreadMember: "problem", selected: true, transient: false });
 });
 
 test("a queued child makes its family active without a running wrapper", () => {

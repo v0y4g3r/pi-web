@@ -14,7 +14,7 @@ import type { SessionInfo } from "./types";
 
 export const UNREAD_SESSIONS_STORAGE_KEY = "pi-web:unread-session-ids";
 
-/** Server epoch ms. A problem has its own time so a retry cannot hide it before it is read. */
+/** Server epoch ms. Older clients could advance `at` on a successful subagent retry without changing `problemAt`. */
 export type UnreadMark = number | { at: number; problemAt: number };
 export type UnreadMarks = ReadonlyMap<string, UnreadMark>;
 
@@ -82,6 +82,22 @@ export function sameMarksOr(previous: Map<string, UnreadMark>, next: Map<string,
   return previous;
 }
 
+/** Keep an older unread failure even if a previous version also marked a successful retry. */
+export function withoutSubagentSuccessMarks(marks: Map<string, UnreadMark>, sessions: readonly SessionInfo[]): Map<string, UnreadMark> {
+  if (marks.size === 0) return marks;
+  let next: Map<string, UnreadMark> | undefined;
+  for (const { id, relation } of sessions) {
+    if (relation?.kind !== "subagent") continue;
+    const mark = marks.get(id);
+    if (typeof mark === "number") {
+      (next ??= new Map(marks)).delete(id);
+    } else if (mark && mark.at !== mark.problemAt) {
+      (next ??= new Map(marks)).set(id, { at: mark.problemAt, problemAt: mark.problemAt });
+    }
+  }
+  return next ?? marks;
+}
+
 /** Whether a read covers the marker: someone saw the session at or after the marker was set. */
 export function isMarkRead(markedAt: number, readAt: number | undefined): boolean {
   return readAt !== undefined && readAt >= markedAt;
@@ -115,15 +131,17 @@ export function unreadProblemIdsOf(marks: UnreadMarks, readAt: Readonly<Record<s
   return ids;
 }
 
-export function memberResultTime(relation: SessionInfo["relation"]): number | undefined {
-  const timestamp = relation?.kind === "subagent" ? relation.result?.completedAt
+export function unreadMemberResult(relation: SessionInfo["relation"]): MemberResult | undefined {
+  const subagentResult = relation?.kind === "subagent" ? relation.result : undefined;
+  const problem = subagentResult?.status === "failed" || subagentResult?.status === "aborted";
+  const timestamp = problem ? subagentResult.completedAt
     : relation?.kind === "side" ? relation.lastReplyAt : undefined;
   if (timestamp === undefined) return;
   const at = Date.parse(timestamp);
-  return Number.isFinite(at) ? at : undefined;
+  return Number.isFinite(at) ? { at, problem } : undefined;
 }
 
-/** New recorded results, including tasks too short for a running poll to see. */
+/** New recorded results worth marking unread, even when the running poll missed the task. */
 export function newMemberResults(
   sessions: readonly SessionInfo[],
   since: number,
@@ -131,10 +149,8 @@ export function newMemberResults(
 ): Map<string, MemberResult> {
   const completed = new Map<string, MemberResult>();
   for (const { id, relation } of sessions) {
-    const at = memberResultTime(relation);
-    if (at === undefined || at <= (observed.get(id) ?? since)) continue;
-    const status = relation?.kind === "subagent" ? relation.result?.status : undefined;
-    completed.set(id, { at, problem: status === "failed" || status === "aborted" });
+    const unread = unreadMemberResult(relation);
+    if (unread && unread.at > (observed.get(id) ?? since)) completed.set(id, unread);
   }
   return completed;
 }

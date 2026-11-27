@@ -91,11 +91,10 @@ Coverage:
 - A side chat or subagent can move from its tab to the main chat via the
   panel toolbar. Its draft stays with it, the duplicate tab closes, and
   other tabs remain open when leaving desktop full-screen mode.
-- Agents shows unread blue and red dots on the individual rows for new
-  subagent results. The sidebar gives red priority, even beside the running
-  indicator. The parent doesn't clear its children's marks. Clicking a blue
-  dot marks only that subagent read without opening it; viewing a subagent
-  still clears its own dot.
+- A successful subagent, including one with a blue dot saved by an older
+  build, leaves no unread dot in the sidebar or Agents. An unread failure
+  still shows red beside a running sibling. Opening the parent keeps the dot;
+  viewing the failed subagent clears it in both places.
 - A side chat's background reply replaces the spinner with a blue dot in the
   sidebar and in an already open Agents list. Clicking its dot clears it in
   both places and records a shared read without opening the chat. The next

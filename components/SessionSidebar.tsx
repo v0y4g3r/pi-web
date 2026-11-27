@@ -95,16 +95,17 @@ import {
   isMarkRead,
   manualMarkTime,
   markMemberResult,
-  memberResultTime,
   needsRead,
   newMemberResults,
   parseUnreadMarks,
   sameMarksOr,
   serializeUnreadMarks,
   unreadIdsOf,
+  unreadMemberResult,
   unreadProblemIdsOf,
   UNREAD_SESSIONS_STORAGE_KEY,
   withoutReadMarks,
+  withoutSubagentSuccessMarks,
   type UnreadMark,
   type UnreadMarks,
   type UnreadSessionIds,
@@ -652,7 +653,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   // Sessions whose subagents can still report back with a run there: not done yet (#1434).
   const [subagentsActiveSessionIds, setSubagentsActiveSessionIds] = useState<Set<string>>(() => new Set());
   // This browser's unread markers, each dated on the server's clock (lib/unread-markers.ts).
-  const [unreadMarks, setUnreadMarks] = useState(loadUnreadMarks);
+  const [storedUnreadMarks, setUnreadMarks] = useState(loadUnreadMarks);
   const memberResultBaselineRef = useRef<number | null>(null);
   const observedMemberResultsRef = useRef(new Map<string, number>());
   const previousRunningSessionIdsRef = useRef<Set<string>>(new Set());
@@ -825,11 +826,18 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   // Reads shared across browsers (#1559, lib/unread-markers.ts): the rows
   // show this browser's markers that no read covers, and covered ones go.
   const readAt = uiState.readAt;
+  const unreadMarks = useMemo(
+    () => withoutSubagentSuccessMarks(storedUnreadMarks, allSessions),
+    [storedUnreadMarks, allSessions],
+  );
   const unreadSessionIds = useMemo(() => unreadIdsOf(unreadMarks, readAt), [unreadMarks, readAt]);
   const unreadProblemIds = useMemo(() => unreadProblemIdsOf(unreadMarks, readAt), [unreadMarks, readAt]);
   useEffect(() => {
-    setUnreadMarks((prev) => withoutReadMarks(prev, readAt));
-  }, [readAt, unreadMarks]);
+    const unread = withoutReadMarks(unreadMarks, readAt);
+    if (unread !== storedUnreadMarks) {
+      setUnreadMarks((previous) => previous === storedUnreadMarks ? unread : previous);
+    }
+  }, [readAt, storedUnreadMarks, unreadMarks]);
 
   // What the read triggers below read when they fire: an input, a poll's
   // answer, a selection; never a closure from an older render.
@@ -886,8 +894,8 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
       if (!id) return false;
       const relation = allSessions.find((session) => session.id === id)?.relation;
       if (!isHiddenRelation(relation)) return false;
-      const finishedAt = memberResultTime(relation);
-      return unreadSessionIds.has(id) || (finishedAt !== undefined && !isMarkRead(finishedAt, readAt?.[id]));
+      const unread = unreadMemberResult(relation);
+      return unreadSessionIds.has(id) || (unread !== undefined && !isMarkRead(unread.at, readAt?.[id]));
     });
     sendRead(ids);
   }, [sendRead]);
@@ -1293,8 +1301,8 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     // completion, so a last run too short for any poll to see still counts.
     const active = new Set([...runningSessionIds, ...subagentsActiveSessionIds]);
     const finishedInBackground = [...previousActiveSessionIdsRef.current].filter((id) => !active.has(id) && id !== selectedSessionId);
-    // Only top-level sessions trigger sounds/push here. Child results and
-    // side-chat replies mark their own unread state via the catalogue.
+    // Only top-level sessions trigger sounds/push here. Subagent failures
+    // and side-chat replies mark their own unread state via the catalogue.
     const knownHiddenIds = new Set(
       allSessions
         .filter((session) => isHiddenRelation(session.relation))

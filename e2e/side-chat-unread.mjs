@@ -78,6 +78,7 @@ export async function checkSideChatUnread(page, { base, fixture }) {
     assert.ok(response.ok());
     assert.ok((await response.json()).state.readAt[sideId] >= Date.parse(savedAt), "the read is shared across browsers");
     assert.ok(await side.isVisible(), "the Agents list stays open after marking read");
+    assert.ok(await side.evaluate((option) => document.activeElement === option), "focus returns to the side chat's row");
     assert.equal(new URL(page.url()).searchParams.get("session"), parentId);
     const sideTab = page.getByRole("tab", { name: "Side chat", exact: true });
     assert.equal(await sideTab.count(), 0, "marking a side chat read does not open its tab");
