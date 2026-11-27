@@ -21,7 +21,7 @@ import { AgentMiniStrip } from "./AgentMiniStrip";
 import { AgentSessionPanel, sessionTitle, type AgentSessionPanelControl } from "./AgentSessionPanel";
 import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
 import { SessionChatPanel } from "./SessionChatPanel";
-import { TerminalPanel } from "./TerminalPanel";
+import { TerminalPanel, type TerminalFocusRequest } from "./TerminalPanel";
 import { GitHistoryPanel } from "./GitHistoryPanel";
 import { newTerminalTab, restoreTerminalTabs, TERMINAL_TABS_KEY, type TerminalTab } from "./terminal-tab-state";
 import { appendSideTab, restoreSideTabs, sideTabsKey } from "./side-tab-state";
@@ -290,6 +290,7 @@ export function AppShell() {
   const sidebarToggleRef = useRef<HTMLButtonElement>(null);
   const sidebarToggleLabel = translate(sidebarOpen ? "sidebar.hide" : "sidebar.show");
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
+  const rightPanelToggleRef = useRef<HTMLButtonElement>(null);
   const [rightPanelExpanded, setRightPanelExpanded] = useState(false);
   const rightPanelFullWidth = rightPanelOpen && rightPanelExpanded && !isMobile;
   useEffect(() => {
@@ -641,6 +642,11 @@ export function AppShell() {
   const [fileWorkspaceGeneration, setFileWorkspaceGeneration] = useState(0);
   const fileWorkspaceGenerationRef = useRef(0);
   const [terminalTabs, setTerminalTabs] = useState<TerminalTab[]>([]);
+  const activeTerminalTab = terminalTabs.find((tab) => tab.id === activeFileTabId);
+  const [terminalFocusRequest, setTerminalFocusRequest] = useState<TerminalFocusRequest>();
+  const acknowledgeTerminalFocus = useCallback((request: TerminalFocusRequest) => {
+    setTerminalFocusRequest((pending) => pending === request ? undefined : pending);
+  }, []);
   const [terminalsRestored, setTerminalsRestored] = useState(false);
   // Subagent tabs remain open within a project; side tabs follow their main session.
   // The Git history window is one tab whatever the project: it reads activeCwd.
@@ -1190,11 +1196,25 @@ export function AppShell() {
       setSidebarVisible(true);
       sidebar.focusSessionList();
     },
-    onOpenTerminal: (event, cwd) => {
-      const inMenu = event.target instanceof Element && event.target.closest('[role="menu"]');
-      if (inMenu || keepsWorkspaceShortcut(event.target) || document.querySelector('[aria-modal="true"]')) return;
+    onToggleTerminal: (event) => {
+      const target = event.target;
+      const terminalInput = target instanceof HTMLElement && target.closest("#file-panel .terminal-xterm") ? target : null;
+      const inOverlay = target instanceof Element && target.closest('[role="menu"], [role="dialog"]');
+      if (inOverlay || (!terminalInput && keepsWorkspaceShortcut(target)) || document.querySelector('[aria-modal="true"]')) return;
+      const visibleTerminal = rightPanelOpen ? activeTerminalTab : undefined;
+      const cwd = visibleTerminal?.cwd ?? activeCwd;
+      if (!cwd) return;
       event.preventDefault();
-      if (!event.repeat) handleOpenTerminal(cwd);
+      if (event.repeat) return;
+      if (visibleTerminal && terminalInput) {
+        terminalInput.blur(); // A collapsed desktop panel stays mounted and could still receive keys.
+        setRightPanelOpen(false);
+        requestAnimationFrame(() => focusIfLost(document, rightPanelToggleRef.current));
+        return;
+      }
+      const tab = visibleTerminal ?? terminalForWorkspace(cwd);
+      if (!visibleTerminal) showTerminalTab(tab);
+      setTerminalFocusRequest({ tabId: tab.id });
     },
     activeCwd,
   });
@@ -1498,14 +1518,19 @@ export function AppShell() {
     handleOpenFile(filePath, getFileName(filePath), { sourceSessionId: selectedSession?.id ?? null, target });
   }, [handleOpenFile, selectedSession?.id]);
 
-  const handleOpenTerminal = useCallback((cwd: string) => {
-    const existing = terminalTabs.find((tab) => tab.cwd === cwd);
-    const tab = existing ?? newTerminalTab(cwd);
-    if (!existing) setTerminalTabs((tabs) => [...tabs, tab]);
+  const terminalForWorkspace = useCallback(
+    (cwd: string) => terminalTabs.find((tab) => tab.cwd === cwd) ?? newTerminalTab(cwd),
+    [terminalTabs],
+  );
+  const showTerminalTab = useCallback((tab: TerminalTab) => {
+    setTerminalTabs((tabs) => tabs.some((existing) => existing.id === tab.id) ? tabs : [...tabs, tab]);
     setActiveFileTabId(tab.id);
     setRightPanelOpen(true);
     if (isMobile) setSidebarOpen(false);
-  }, [terminalTabs, isMobile]);
+  }, [isMobile]);
+  const handleOpenTerminal = useCallback((cwd: string) => {
+    showTerminalTab(terminalForWorkspace(cwd));
+  }, [showTerminalTab, terminalForWorkspace]);
 
   // The Git history window opens in the file panel, expanded on a desktop: its
   // commit list, file list and diff need the width.
@@ -2567,6 +2592,7 @@ export function AppShell() {
     return (
       <button
         type="button"
+        ref={rightPanelToggleRef}
         onClick={handleRightPanelToggle}
         disabled={covered}
         tabIndex={covered ? -1 : undefined}
@@ -3399,7 +3425,7 @@ export function AppShell() {
                 { sourceSessionId: activeFileTab.sourceSessionId, target },
               )}
             />
-          ) : !activeGitTab && !terminalTabs.some((tab) => tab.id === activeFileTabId) && !activeAgentTab ? (
+          ) : !activeGitTab && !activeTerminalTab && !activeAgentTab ? (
             <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-dim)", fontSize: 12 }}>
                {translate("files.noneOpen")}
             </div>
@@ -3414,6 +3440,8 @@ export function AppShell() {
               <TerminalPanel
                 tab={tab}
                 active={rightPanelOpen && tab.id === activeFileTabId}
+                focusRequest={terminalFocusRequest?.tabId === tab.id ? terminalFocusRequest : undefined}
+                onFocusRequestHandled={acknowledgeTerminalFocus}
                 onRestart={() => setTerminalTabs((tabs) => tabs.map((item) => item.id === tab.id ? { ...item, closing: "restart" } : item))}
                 onClosed={() => handleTerminalClosed(tab)}
                 onCloseError={() => setTerminalTabs((tabs) => tabs.map((item) => item.id === tab.id ? { ...item, closing: undefined } : item))}

@@ -59,16 +59,33 @@ try {
   }
   browser = await chromium.launch();
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-    const context = await browser.newContext({ viewport, locale: "en-US" });
+    const phone = viewport.width <= 640;
+    const context = await browser.newContext({ viewport, locale: "en-US", isMobile: phone, hasTouch: phone });
     const page = await context.newPage();
     page.setDefaultTimeout(30_000);
+    const cdp = await context.newCDPSession(page);
+    const terminalStreams = new Set();
+    const terminalOutput = [];
+    cdp.on("Network.requestWillBeSent", ({ requestId, request }) => {
+      if (/^\/api\/terminal\/[^/]+\/events$/.test(new URL(request.url).pathname)) terminalStreams.add(requestId);
+    });
+    cdp.on("Network.eventSourceMessageReceived", ({ requestId, data }) => {
+      if (!terminalStreams.has(requestId)) return;
+      const event = JSON.parse(data);
+      if (event.type === "output") terminalOutput.push(event.data);
+    });
+    await cdp.send("Network.enable");
     const errors = [];
     const created = new Set();
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("request", (request) => {
       if (new URL(request.url()).pathname === "/api/terminal" && request.method() === "POST") created.add(request.postDataJSON().id);
     });
-    const openTerminalFromComposer = () => page.locator("textarea.chat-input-textarea").press("Control+Backquote");
+    const composer = page.locator("textarea.chat-input-textarea");
+    const terminalInput = page.locator(".terminal-panel:visible .xterm-helper-textarea");
+    const focused = page.locator(":focus");
+    const openTerminalFromComposer = () => composer.press("Control+Backquote");
+    const waitForTerminalFocus = () => terminalInput.and(focused).waitFor({ timeout: 5000 });
     const ready = () => page.locator(".terminal-panel:visible .is-ready").waitFor();
     const text = () => page.locator(".terminal-panel:visible .xterm-rows").innerText();
     // xterm replaces its character spans asynchronously after a font change/refit.
@@ -78,8 +95,8 @@ try {
       return character && getComputedStyle(character).fontWeight === String(weight);
     }, { weight, bold });
     const run = async (command) => {
-      await page.locator(".terminal-panel:visible .xterm-helper-textarea").focus();
-      await page.keyboard.type(command);
+      await terminalInput.focus();
+      await page.keyboard.type(command, { delay: 5 });
       await page.keyboard.press("Enter");
     };
     const waitOutput = (pattern) => page.waitForFunction((source) => {
@@ -104,7 +121,8 @@ try {
       const backdrop = page.locator(".sidebar-overlay-backdrop");
       if (await backdrop.isVisible()) await backdrop.click({ position: { x: viewport.width - 5, y: 100 } });
     };
-    const showPanel = () => page.getByRole("button", { name: "Show file panel", exact: true }).click();
+    const showPanelButton = page.getByRole("button", { name: "Show file panel", exact: true });
+    const showPanel = () => showPanelButton.click();
     const hidePanelButton = page.locator("#file-panel").getByRole("button", { name: "Hide file panel", exact: true, includeHidden: true });
     const hidePanel = async () => {
       if (await hidePanelButton.getAttribute("aria-expanded") === "true") await hidePanelButton.click();
@@ -113,6 +131,7 @@ try {
       await page.goto(`${base}/?session=terminal-a1`);
       await page.getByText("Terminal session one message", { exact: true }).waitFor();
       await openTerminalFromComposer();
+      await waitForTerminalFocus();
       await ready();
       await run("export PR695_TOKEN=alive; printf '\\nTOKEN:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
       await waitOutput("TOKEN:alive:[0-9]+");
@@ -120,13 +139,35 @@ try {
       const [id] = created;
       assert.equal(created.size, 1);
       assert.equal((await (await fetch(`${base}/api/terminal/${id}`)).json()).cwd, workspace);
-      await hidePanel();
-      await openTerminalFromComposer();
-      await ready();
+
+      const shortcutInputs = [];
+      const trackShortcutInput = (request) => {
+        if (new URL(request.url()).pathname !== `/api/terminal/${id}` || request.method() !== "POST") return;
+        const body = request.postDataJSON();
+        if (body.type === "input") shortcutInputs.push(body.data);
+      };
+      page.on("request", trackShortcutInput);
+      await (phone ? page.getByRole("tab", { name: "Terminal: workspace-a", exact: true }) : composer).focus();
+      await page.keyboard.press("Control+Backquote");
+      await waitForTerminalFocus();
+
+      await page.keyboard.down("Control");
+      await page.keyboard.down("Backquote");
+      await showPanelButton.and(focused).waitFor({ timeout: 5000 });
+      await page.keyboard.down("Backquote"); // A repeated keydown must not reopen the hidden panel.
+      await page.keyboard.up("Backquote");
+      await page.keyboard.up("Control");
+      assert.equal(await hidePanelButton.getAttribute("aria-expanded"), "false");
+      assert.equal((await fetch(`${base}/api/terminal/${id}`)).status, 200, "hiding keeps the shell alive");
+
+      await page.keyboard.press("Control+Backquote");
+      await waitForTerminalFocus();
+      page.off("request", trackShortcutInput);
+      assert.deepEqual(shortcutInputs, [], "the shortcut does not send input to the terminal");
       await run("printf '\\nSHORTCUT:%s:%s\\n' \"$PR695_TOKEN\" \"$$\"");
       await waitOutput(`SHORTCUT:alive:${pid}`);
       assert.equal(created.size, 1, "the shortcut reopens the same terminal instead of starting another");
-      console.log(`PASS ${viewport.width}: terminal shortcut opens and reuses the active workspace's shell`);
+      console.log(`PASS ${viewport.width}: terminal shortcut opens, focuses and hides the same shell`);
 
       // A font change refits an existing xterm without restarting its shell or SSE.
       const fontConnections = [];
@@ -161,7 +202,8 @@ try {
       await page.getByText("File viewer fixture", { exact: true }).waitFor();
       assert.equal(await page.locator(".terminal-panel").count(), 1);
       assert.equal(await page.locator(".terminal-panel").isVisible(), false);
-      await page.getByRole("tab", { name: "Terminal: workspace-a", exact: true }).click();
+      await page.keyboard.press("Control+Backquote");
+      await waitForTerminalFocus();
       await ready();
       await hidePanel();
       await showSidebar();
@@ -186,7 +228,6 @@ try {
       await waitOutput("QUERY:done");
 
       // Cover reconnecting a hidden terminal too: on the phone reopen it from chat after reload.
-      const phone = viewport.width <= 640;
       if (phone) await hidePanel();
       await page.reload();
       if (phone) {
@@ -218,9 +259,16 @@ try {
       // The chat font size also sets the live terminal's (13px at its default) and refits the PTY.
       const xtermFontSize = () => page.locator(".terminal-panel:visible .xterm-rows").evaluate((el) => getComputedStyle(el).fontSize);
       const ptyColumns = async (label) => {
+        const start = terminalOutput.length;
+        const dimensions = new RegExp(`(?:^|\\n)${label}:\\d+ (\\d+)\\r?\\n`);
         await run(`printf '\\n${label}:%s\\n' "$(stty size)"`);
-        await waitOutput(`${label}:[0-9]+ [0-9]+`);
-        return Number((await text()).match(new RegExp(`${label}:\\d+ (\\d+)`))[1]);
+        // xterm can keep older lines in view after reflow. Read what the real shell sent.
+        for (let attempt = 0; attempt < 200; attempt++) {
+          const match = terminalOutput.slice(start).join("").match(dimensions);
+          if (match) return Number(match[1]);
+          await delay(25);
+        }
+        assert.fail(`The PTY did not report its dimensions: ${label}`);
       };
       assert.equal(await xtermFontSize(), "13px");
       const columnsBefore = await ptyColumns("COLS_BEFORE");

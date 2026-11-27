@@ -115,7 +115,7 @@ interface UseGlobalKeyboardShortcutsOptions {
   /** Called on Ctrl+S; only consume the key when the switcher can open. */
   onOpenAgentSwitcher?: (event: KeyboardEvent) => void;
   onToggleSessionList?: (event: KeyboardEvent) => void;
-  onOpenTerminal?: (event: KeyboardEvent, cwd: string) => void;
+  onToggleTerminal?: (event: KeyboardEvent) => void;
   /** The currently selected project directory (sidebar cwd). */
   activeCwd?: string | null;
 }
@@ -131,7 +131,7 @@ interface UseGlobalKeyboardShortcutsOptions {
  *                  imperative `open()`; ignored mid-composition)
  *   Ctrl+S       – open the Agents switcher for the current session
  *   Ctrl+B       – focus the session list, or hide it if already focused
- *   Ctrl+`       – open the terminal for the current workspace
+ *   Ctrl+`       – show or focus the terminal, or hide it when focused
  *
  * Note: Esc inside <textarea> or <input> is deliberately NOT handled here.
  * ChatInput manages its own Esc logic (closing slash / @ file menus, stopping
@@ -142,7 +142,7 @@ interface UseGlobalKeyboardShortcutsOptions {
 export function useGlobalKeyboardShortcuts(
   options: UseGlobalKeyboardShortcutsOptions,
 ): void {
-  const { onNewSession, onOpenModelSelector, onOpenAgentSwitcher, onToggleSessionList, onOpenTerminal, activeCwd } = options;
+  const { onNewSession, onOpenModelSelector, onOpenAgentSwitcher, onToggleSessionList, onToggleTerminal, activeCwd } = options;
 
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
@@ -169,8 +169,8 @@ export function useGlobalKeyboardShortcuts(
         return;
       }
 
-      if (onOpenTerminal && activeCwd && !e.defaultPrevented && isTerminalShortcut(e)) {
-        onOpenTerminal(e, activeCwd);
+      if (onToggleTerminal && !e.defaultPrevented && isTerminalShortcut(e)) {
+        onToggleTerminal(e);
         return;
       }
 
@@ -184,5 +184,5 @@ export function useGlobalKeyboardShortcuts(
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [activeCwd, onNewSession, onOpenModelSelector, onOpenAgentSwitcher, onToggleSessionList, onOpenTerminal]);
+  }, [activeCwd, onNewSession, onOpenModelSelector, onOpenAgentSwitcher, onToggleSessionList, onToggleTerminal]);
 }

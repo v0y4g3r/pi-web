@@ -5,6 +5,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import { terminalFontSize, useChatAppearance } from "@/hooks/useChatAppearance";
 import { useI18n } from "@/hooks/useI18n";
+import { isTerminalShortcut } from "@/hooks/useKeyboardShortcuts";
 import { setTerminalTheme, useTerminalTheme } from "@/hooks/useTerminalTheme";
 import { subscribeFontPreferences } from "@/hooks/useFontPreferences";
 import { readFontWeight } from "@/lib/font-preferences";
@@ -23,9 +24,13 @@ import { TERMINAL_XTERM_THEMES } from "@/lib/terminal-theme";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible } from "./TerminalExtraKeys";
 import type { TerminalTab } from "./terminal-tab-state";
 
+export type TerminalFocusRequest = { tabId: string };
+
 interface Props {
   tab: TerminalTab;
   active: boolean;
+  focusRequest?: TerminalFocusRequest;
+  onFocusRequestHandled: (request: TerminalFocusRequest) => void;
   onRestart: () => void;
   onClosed: () => void;
   onCloseError: () => void;
@@ -37,7 +42,7 @@ function shouldAutofocusTerminal() {
   return window.matchMedia("(pointer: fine)").matches;
 }
 
-export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }: Props) {
+export function TerminalPanel({ tab, active, focusRequest, onFocusRequestHandled, onRestart, onClosed, onCloseError }: Props) {
   const { t } = useI18n();
   const { id, cwd, restored } = tab;
   const containerRef = useRef<HTMLDivElement>(null);
@@ -125,6 +130,8 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
     terminal.loadAddon(fit);
     terminal.open(container);
     terminal.attachCustomKeyEventHandler((event) => {
+      // Let the workspace shortcut reach window without turning it into shell input.
+      if (isTerminalShortcut(event)) return false;
       if (event.type !== "keydown") return true;
       const key = event.key.toLowerCase();
       if ((event.ctrlKey || event.metaKey) && key === "v") return false;
@@ -202,7 +209,6 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
         setStatus("ready");
         fitAndResize();
         writer.resize(Math.max(2, terminal.cols), Math.max(2, terminal.rows));
-        if (shouldAutofocusTerminal() && container.offsetWidth && container.offsetHeight) terminal.focus();
       };
       events.onerror = () => {
         if (disposed || exited) return;
@@ -272,9 +278,17 @@ export function TerminalPanel({ tab, active, onRestart, onClosed, onCloseError }
     refitRef.current();
   }, [fontSize]);
 
+  // An SSE connection can arrive after the user has moved focus away.
   useEffect(() => {
     if (active && shouldAutofocusTerminal()) terminalRef.current?.focus();
-  }, [active]);
+  }, [active, reconnectKey]);
+
+  useEffect(() => {
+    if (!focusRequest) return;
+    // Strict Mode can replace this xterm before the parent clears the request.
+    if (active) terminalRef.current?.focus();
+    onFocusRequestHandled(focusRequest);
+  }, [active, focusRequest, onFocusRequestHandled]);
 
   useEffect(() => {
     if (!tab.closing) return;

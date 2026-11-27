@@ -5,6 +5,10 @@ in the right panel's existing tab bar. Each terminal tab keeps the cwd it was
 created with. Files still mount only their active viewer; terminal panels stay
 mounted behind inactive tabs, hidden panels, and session or project switches.
 
+`` Ctrl+` `` opens and focuses the current workspace's terminal when no terminal
+is visible. If one is visible, the shortcut focuses it, or hides the right
+panel if its input already has focus. Hiding keeps the shell and other tabs.
+
 ## Lifecycle
 
 - Each new tab generates a random terminal ID before creation. Creation with
@@ -16,10 +20,10 @@ mounted behind inactive tabs, hidden panels, and session or project switches.
 - A new PTY gets a 120-second connection lease. Subscribing cancels expiry;
   the last subscriber leaving starts a new 120-second grace period. This also
   collects creations that never establish their initial connection.
-- Hiding a panel, switching tabs, and unmounting a component only disconnect
-  clients. Explicitly terminating a tab waits for creation and in-flight input
-  before deleting the PTY. Restart waits for termination before creating a new
-  ID. Failed termination leaves the tab available to retry.
+- Hiding the panel or switching tabs keeps the terminal connected. Unmounting
+  the terminal disconnects the client. Terminating a tab waits for creation
+  and in-flight input before deleting the PTY. Restart waits for termination
+  before creating a new ID. Failed termination leaves the tab available to retry.
 - A shell exit closes the SSE stream and retains its output and exit code in
   the browser. Unobserved server records expire after the same grace period.
 - Explicit termination and expiry signal the shell, escalating to SIGKILL after
