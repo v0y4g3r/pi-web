@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 
 export async function checkSessionMentionHierarchy(page, project) {
+  const nestedId = "9fc62031-b9a7-4f0f-ae3e-bdf1153a304c";
   const sessions = [
     ["side", "Follow-up question", 5, { kind: "side", parentSessionId: "main" }],
-    ["nested", "Nested analysis", 4, { kind: "subagent", parentSessionId: "agent", profile: "explore", status: "completed" }],
+    [nestedId, "Nested analysis", 4, { kind: "subagent", parentSessionId: "agent", profile: "explore", status: "completed" }],
     ["other", "Another conversation", 3],
     ["agent", "Investigate options", 2, { kind: "subagent", parentSessionId: "main", profile: "explore", status: "completed" }],
     ["main", "Original conversation", 1],
@@ -35,12 +36,14 @@ export async function checkSessionMentionHierarchy(page, project) {
     assert.equal(await attachedTitle(), "Follow-up question");
     await remove.click();
 
-    await composer.fill("#Nested analysis");
-    await picker.getByRole("button", { name: /Nested analysis/ }).waitFor();
-    assert.deepEqual((await layout()).map(([title]) => title), ["Original conversation", "Investigate options", "Nested analysis"]);
-    await composer.press("Tab");
-    assert.equal(await attachedTitle(), "Nested analysis", "context ancestors must not take the initial selection from the match");
-    await remove.click();
+    for (const query of ["Nested analysis", nestedId.slice(0, 8), nestedId]) {
+      await composer.fill(`#${query}`);
+      await picker.getByRole("button", { name: /Nested analysis/ }).waitFor();
+      assert.deepEqual((await layout()).map(([title]) => title), ["Original conversation", "Investigate options", "Nested analysis"]);
+      await composer.press("Tab");
+      assert.equal(await attachedTitle(), "Nested analysis", `Tab should select the child matching ${query}, not its parent`);
+      await remove.click();
+    }
     console.log(`PASS: # picker groups sessions and selects the matching child at ${page.viewportSize().width}px`);
   } finally {
     await page.unroute(catalogue);

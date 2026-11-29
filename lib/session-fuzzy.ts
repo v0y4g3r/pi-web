@@ -1,6 +1,6 @@
 // Pure helpers for the chat input's # session autocomplete. Mirrors the @ file
 // autocomplete (lib/file-fuzzy.ts): a `#` at line start or after whitespace
-// opens the picker, entries are ranked by name / first message / cwd, and
+// opens the picker, entries are ranked by ID / name / first message / cwd, and
 // picking one adds a session reference to the composer
 // (lib/session-reference-target.ts), which the server quotes at send time.
 
@@ -41,23 +41,24 @@ export function extractHashQuery(textBeforeCursor: string): HashQueryMatch | nul
 export const HASH_RESULT_LIMIT = 20;
 
 function scoreSession(session: SessionInfo, lowerQuery: string): number {
+  const id = session.id.toLowerCase();
   const name = (session.name ?? "").toLowerCase();
   const firstMessage = session.firstMessage.toLowerCase();
   const cwdBase = (session.cwd.split(/[\\/]/).pop() ?? session.cwd).toLowerCase();
   if (name === lowerQuery) return 100;
   if (name.startsWith(lowerQuery)) return 80;
   if (firstMessage.startsWith(lowerQuery)) return 70;
+  if (id.startsWith(lowerQuery)) return 60;
   if (name.includes(lowerQuery)) return 50;
   if (firstMessage.includes(lowerQuery)) return 40;
   if (cwdBase.startsWith(lowerQuery)) return 30;
   if (cwdBase.includes(lowerQuery)) return 20;
+  if (id.includes(lowerQuery)) return 10;
   return 0;
 }
 
-/** Rank sessions by name / first message / cwd; an empty query shows the most
- *  recent first (the catalogue arrives in `modified` descending order). A
- *  `currentRoot` (the composer's project root) puts that project's sessions
- *  before every other, as OpenCode ranks its @ session search. */
+/** A full ID identifies one session. Otherwise prefer the current project and
+ *  rank by ID, name, first message and cwd (or recency for an empty query). */
 export function filterSessionEntries(
   sessions: SessionInfo[],
   query: string,
@@ -70,6 +71,10 @@ export function filterSessionEntries(
     return [...sessions]
       .sort((a, b) => Number(inProject(b)) - Number(inProject(a)) || b.modified.localeCompare(a.modified))
       .slice(0, limit);
+  }
+  if (terms.length === 1) {
+    const exactId = sessions.find((session) => session.id.toLowerCase() === terms[0]);
+    if (exactId) return [exactId].slice(0, limit);
   }
   const scored = sessions
     .map((session) => {
