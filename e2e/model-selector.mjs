@@ -75,7 +75,30 @@ export async function checkModelSelector(page, { base, project, artifacts }) {
     await page.goto(`${base}/?cwd=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
     // The composer shows the ID; the options below keep their display names.
     await trigger.filter({ hasText: "e2e/model-0" }).waitFor();
+    const controlsRow = page.locator(".chat-input-controls");
+    const [attach, model, nextControl] = await Promise.all([
+      controlsRow.getByRole("button", { name: "Attach files", exact: true }).boundingBox(),
+      trigger.boundingBox(),
+      controlsRow.getByRole("button", { name: mobile ? "More controls" : "Change reasoning level", exact: true }).boundingBox(),
+    ]);
+    assert.ok(attach && model && nextControl);
+    const leftGap = model.x - (attach.x + attach.width);
+    const rightGap = nextControl.x - (model.x + model.width);
+    assert.ok(leftGap >= 0 && leftGap <= 8 && rightGap >= 0 && rightGap <= 8,
+      `The model button fills the space between adjacent controls (gaps ${leftGap}px and ${rightGap}px)`);
+    const centerOffset = await trigger.evaluate((button) => {
+      const icon = button.querySelector("svg").getBoundingClientRect();
+      const text = document.createRange();
+      text.selectNodeContents(button.querySelector("span"));
+      const model = button.getBoundingClientRect();
+      return (icon.left + text.getBoundingClientRect().right - model.left - model.right) / 2;
+    });
+    assert.ok(Math.abs(centerOffset) < 2, `The model label and icon are centered within the button (offset ${centerOffset}px)`);
     await trigger.click();
+    if (!mobile) {
+      const menu = await page.getByRole("listbox").boundingBox();
+      assert.ok(menu && menu.width < model.width, "The dropdown does not stretch to match the wide toolbar button");
+    }
     await filter.click();
     await filter.fill("Model 1");
     await filter.evaluate((input) => { window.__modelFilter = input; });

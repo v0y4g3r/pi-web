@@ -278,10 +278,9 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
     : {
         display: "flex",
         alignItems: "center",
-        justifyContent: isMobile ? "flex-start" : undefined,
+        justifyContent: "center",
         gap: 6,
-        width: isMobile ? "100%" : undefined,
-        maxWidth: isMobile ? "100%" : 220,
+        width: "100%",
         // As tall as ChatInput's other controls: 44px on a phone.
         height: isMobile ? 44 : 32,
         padding: isMobile ? "8px 10px" : "8px 12px",
@@ -317,7 +316,7 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
     <div
       ref={rootRef}
       className={`model-selector is-${variant}${locked ? " is-disabled" : ""}`}
-      style={{ position: "relative", width: variant === "field" || isMobile ? "100%" : undefined, minWidth: 0, flex: variant === "toolbar" && isMobile ? "1 1 auto" : undefined }}
+      style={{ position: "relative", width: variant === "field" ? "100%" : undefined, minWidth: 0, flex: variant === "toolbar" ? 1 : undefined }}
       onKeyDown={(event) => {
         if (!open) return;
         if (event.key === "Escape") {
@@ -413,7 +412,7 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
             <line x1="1" y1="9" x2="4" y2="9" /><line x1="1" y1="14" x2="4" y2="14" />
           </svg>
         )}
-        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentName}</span>
+        <span style={{ flex: variant === "field" ? 1 : undefined, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{currentName}</span>
         {variant === "field" && (
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0, color: "var(--text-dim)" }}>
             <polyline points="6 9 12 15 18 9" />
@@ -438,9 +437,11 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
         const verticalPosition: CSSProperties = openAbove
           ? { top: aboveEnd, transform: "translateY(-100%)" }
           : { top: anchorRect.bottom + 6 };
+        // The wide composer trigger shouldn't force the list to fill the toolbar too.
+        const minWidth = variant === "field" ? anchorRect.width : Math.min(anchorRect.width, 220);
         const horizontalPosition: CSSProperties = isMobile
           ? { left: 8, right: 8, maxWidth: "calc(100vw - 16px)" }
-          : { left: anchorRect.left, width: "max-content", minWidth: anchorRect.width, maxWidth: Math.max(anchorRect.width, viewportWidth - anchorRect.left - 8) };
+          : { left: anchorRect.left, width: "max-content", minWidth, maxWidth: Math.max(minWidth, viewportWidth - anchorRect.left - 8) };
 
         return (
           <div
