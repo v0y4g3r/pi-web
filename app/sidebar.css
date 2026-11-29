@@ -201,6 +201,7 @@
 
 .session-tree-session.is-selected {
   background: var(--bg-selected);
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg-panel));
 }
 
 /* The selected row's mark, the tree's one use of the accent: a bar on the
@@ -223,6 +224,19 @@
 .session-tree.is-mobile .session-tree-session.is-selected:not(.is-confirming)::before {
   top: 12px;
   bottom: 12px;
+}
+
+@supports selector(:has(*)) {
+  /* Use the selected row's accent bar for focus instead of boxing its title. */
+  .session-tree .session-tree-session.is-selected > .session-tree-main:focus-visible {
+    outline: none;
+  }
+
+  .session-tree-session.is-selected:not(.is-confirming):has(> .session-tree-main:focus-visible)::before {
+    top: 4px;
+    bottom: 4px;
+    width: 5px;
+  }
 }
 
 .session-tree-session.is-confirming {
@@ -510,6 +524,7 @@ a.session-tree-main {
 .session-tree .session-tree-session.is-selected .session-tree-action:hover,
 .session-tree .session-tree-session.is-selected .session-tree-action.is-active {
   background-color: var(--bg-hover);
+  background-color: color-mix(in srgb, var(--accent) 18%, var(--bg-panel));
 }
 
 /* Desktop: ⋯ (and archive) on hover; ⋯ alone on the selected row or while its menu is open. */

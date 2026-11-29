@@ -16,6 +16,8 @@ export async function checkSessionListKeyboard(page, { base, sessionId }) {
   await composer.press("Control+b");
   await expanded(true).waitFor();
   await focused(current).waitFor();
+  assert.equal(await current.evaluate((control) => getComputedStyle(control).outlineStyle), "none",
+    "the selected row is highlighted without a separate outline around its title");
 
   await page.keyboard.press("Control+b");
   await focused(expanded(false)).waitFor();
@@ -43,7 +45,10 @@ export async function checkSessionListKeyboard(page, { base, sessionId }) {
   const down = listed[index + 1] !== undefined;
   const step = down ? "ArrowDown" : "ArrowUp";
   await page.keyboard.press(step);
-  await focused(link(neighbor)).waitFor();
+  const focusedNeighbor = focused(link(neighbor));
+  await focusedNeighbor.waitFor();
+  assert.equal(await focusedNeighbor.evaluate((control) => getComputedStyle(control).outlineStyle), "solid",
+    "moving to an unselected session still shows keyboard focus");
   assert.equal(new URL(page.url()).searchParams.get("session"), sessionId, "arrows move focus without opening a session");
   await page.keyboard.press(down ? "ArrowUp" : "ArrowDown");
   await focused(current).waitFor();
