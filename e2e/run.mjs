@@ -25,6 +25,7 @@ import { checkModelDiscovery } from "./model-discovery.mjs";
 import { checkModelOrder } from "./model-order.mjs";
 import { checkModelContext } from "./model-context.mjs";
 import { checkFocusedModelShortcut, checkModelSelector } from "./model-selector.mjs";
+import { checkSessionMentionHierarchy } from "./session-mentions.mjs";
 import { checkFilesPlacement, showSidebarSessions } from "./sidebar.mjs";
 import { checkSessionListKeyboard } from "./session-list-keyboard.mjs";
 import { checkSessionNavigation } from "./session-navigation.mjs";
@@ -653,6 +654,7 @@ try {
     await checkLinkedSourceLines(page);
     await checkStreamingMetrics(page);
     await checkModelSelector(page, { base, project, artifacts });
+    await checkSessionMentionHierarchy(page, project);
     assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);
     console.log(`PASS: ${viewport.width}px browser pagination, branch, markdown, code, tool call, and compaction navigation`);
     await context.tracing.stop();

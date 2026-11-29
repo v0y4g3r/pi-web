@@ -23,7 +23,7 @@ import {
   buildEntriesFromFiles, buildAtInsertText, extractAtQuery, filterFileEntries,
   type AtQueryMatch, type FileIndexEntry,
 } from "@/lib/file-fuzzy";
-import { extractHashQuery, filterSessionEntries, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
+import { extractHashQuery, filterSessionEntries, groupSessionMatches, HASH_RESULT_LIMIT, type HashQueryMatch } from "@/lib/session-fuzzy";
 import {
   canAddSessionReference,
   referenceTitle,
@@ -942,7 +942,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   const [hashQuery, setHashQuery] = useState<HashQueryMatch | null>(null);
   const [hashMenuOpen, setHashMenuOpen] = useState(false);
   const [hashMenuMaxHeight, setHashMenuMaxHeight] = useState<number | null>(null);
-  const [hashActiveIndex, setHashActiveIndex] = useState(0);
+  const [hashSelection, setHashSelection] = useState<number | null>(null);
   const [hashSessions, setHashSessions] = useState<SessionInfo[] | null>(null);
   const [hashLoading, setHashLoading] = useState(false);
   const [imageWarningDismissed, setImageWarningDismissed] = useState(false);
@@ -1639,25 +1639,26 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
     return hashSessions.find((s) => s.cwd === cwd)?.projectRoot ?? undefined;
   }, [cwd, hashSessions]);
 
-  const hashMatches: SessionInfo[] = React.useMemo(() => (
-    hashQuery !== null && hashSessions
-      ? filterSessionEntries(hashSessions, hashQuery.query, HASH_RESULT_LIMIT, currentProjectRoot)
-      : []
-  ), [hashQuery, hashSessions, currentProjectRoot]);
+  const { rows: hashRows, matchCount: hashMatchCount, initialIndex: hashInitialIndex } = React.useMemo(() => {
+    if (!hashQuery || !hashSessions) return { rows: [], matchCount: 0, initialIndex: 0 };
+    const matches = filterSessionEntries(hashSessions, hashQuery.query, HASH_RESULT_LIMIT, currentProjectRoot);
+    const rows = groupSessionMatches(hashSessions, matches);
+    // An inserted parent gives context; it should not take the first Tab from a matching child.
+    const initialIndex = hashQuery.query.trim() && matches[0]
+      ? Math.max(0, rows.findIndex(({ session }) => session.id === matches[0].id))
+      : 0;
+    return { rows, matchCount: matches.length, initialIndex };
+  }, [hashQuery, hashSessions, currentProjectRoot]);
+  const hashActiveIndex = Math.max(0, Math.min(hashSelection ?? hashInitialIndex, hashRows.length - 1));
 
   // A query of several words that matches nothing is prose after a `#tag`, not
   // a search: the menu closes rather than stay up (taking the arrow keys) for
   // the rest of the line.
-  const hashGaveUp = hashQuery !== null && hashSessions !== null && hashMatches.length === 0 && /\s/.test(hashQuery.query);
+  const hashGaveUp = hashQuery !== null && hashSessions !== null && hashMatchCount === 0 && /\s/.test(hashQuery.query);
   const hashTokenKey = hashQuery === null || hashGaveUp ? null : `${hashQuery.start}:${hashQuery.query}`;
   useEffect(() => {
-    if (hashTokenKey === null) {
-      setHashMenuOpen(false);
-      setHashActiveIndex(0);
-      return;
-    }
-    setHashMenuOpen(true);
-    setHashActiveIndex(0);
+    setHashMenuOpen(hashTokenKey !== null);
+    setHashSelection(null);
   }, [hashTokenKey]);
 
   // Fetch the session catalogue when the menu opens, once per component
@@ -1696,7 +1697,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       ta.setSelectionRange(hashQuery.start, hashQuery.start);
     }
     setHashMenuOpen(false);
-    setHashActiveIndex(0);
+    setHashSelection(null);
     addSessionReference({
       id: session.id,
       title: session.name || session.firstMessage || session.id,
@@ -1706,19 +1707,13 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
   }, [hashQuery, addSessionReference, value]);
 
   useEffect(() => {
-    if (hashActiveIndex >= hashMatches.length) {
-      setHashActiveIndex(Math.max(0, hashMatches.length - 1));
-    }
-  }, [hashMatches.length, hashActiveIndex]);
-
-  useEffect(() => {
-    hashItemRefs.current.length = hashMatches.length;
-  }, [hashMatches.length]);
+    hashItemRefs.current.length = hashRows.length;
+  }, [hashRows.length]);
 
   useEffect(() => {
     if (!hashMenuOpen || extensionUiOpen) return;
     hashItemRefs.current[hashActiveIndex]?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [hashActiveIndex, hashMenuOpen, extensionUiOpen]);
+  }, [hashActiveIndex, hashMenuOpen, extensionUiOpen, hashRows]);
 
   useLayoutEffect(() => {
     if (!hashMenuOpen || hashQuery === null || extensionUiOpen) {
@@ -2173,12 +2168,12 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
       if (hashMenuOpen && hashQuery !== null && !extensionUiOpen && !isComposing) {
         if (e.key === "ArrowDown") {
           e.preventDefault();
-          setHashActiveIndex((i) => cycleListIndex(i, hashMatches.length, 1));
+          setHashSelection(cycleListIndex(hashActiveIndex, hashRows.length, 1));
           return;
         }
         if (e.key === "ArrowUp") {
           e.preventDefault();
-          setHashActiveIndex((i) => cycleListIndex(i, hashMatches.length, -1));
+          setHashSelection(cycleListIndex(hashActiveIndex, hashRows.length, -1));
           return;
         }
         if (e.key === "Escape") {
@@ -2186,9 +2181,9 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           setHashMenuOpen(false);
           return;
         }
-        if ((e.key === "Tab" || acceptShortcut) && hashMatches[hashActiveIndex]) {
+        if ((e.key === "Tab" || acceptShortcut) && hashRows[hashActiveIndex]) {
           e.preventDefault();
-          void applyHashCompletion(hashMatches[hashActiveIndex]);
+          void applyHashCompletion(hashRows[hashActiveIndex].session);
           return;
         }
       }
@@ -2222,7 +2217,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
         }
       }
     },
-    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashMatches, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
+    [isMobile, enterSendMode, isStreaming, onSteer, onFollowUp, onAbort, extensionUiOpen, argumentCompletions, argumentCompletionIndex, applyArgumentCompletion, onGetArgumentCompletions, slashCommands, invalidateArgumentCompletion, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, hashMenuOpen, hashQuery, hashRows, hashActiveIndex, applyHashCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
   );
 
   const handleInput = useCallback(() => {
@@ -3019,10 +3014,11 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
           })()}
           {hashMenuOpen && hashQuery !== null && !extensionUiOpen && (() => {
             const loading = hashLoading && hashSessions === null;
-            const matchCountLabel = hashMatches.length === 1 ? t("chat.match") : t("chat.matches", { count: hashMatches.length });
+            const matchCountLabel = hashMatchCount === 1 ? t("chat.match") : t("chat.matches", { count: hashMatchCount });
             return (
               <div
                 ref={hashMenuRef}
+                className="chat-session-picker"
                 style={{
                   position: "absolute",
                   left: 0,
@@ -3063,15 +3059,17 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                   <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
                 </div>
                 <div style={{ flex: "1 1 auto", minHeight: 0, overflowY: "auto", padding: 4 }}>
-                  {!loading && hashMatches.length === 0 ? (
+                  {!loading && hashRows.length === 0 ? (
                     <div style={{ padding: "6px 8px", fontSize: 12, color: "var(--text-dim)" }}>
                       {t("chat.noMatchingSessions")}
                     </div>
                   ) : (
-                    hashMatches.map((session, index) => {
+                    hashRows.map(({ session, depth }, index) => {
                       const active = index === hashActiveIndex;
                       const title = session.name || session.firstMessage || session.id;
                       const cwdBase = session.cwd.split(/[\\/]/).pop() || session.cwd;
+                      const kind = session.relation?.kind === "side" ? t("agentSwitcher.sideChat")
+                        : session.relation?.kind === "subagent" ? t("agentSwitcher.subagent") : null;
                       return (
                         <button
                           key={session.id}
@@ -3083,13 +3081,15 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                             e.preventDefault();
                             void applyHashCompletion(session);
                           }}
-                          onMouseEnter={() => setHashActiveIndex(index)}
+                          onMouseEnter={() => setHashSelection(index)}
                           style={{
                             width: "100%",
                             display: "flex",
                             flexDirection: "column",
                             gap: 2,
-                            padding: "6px 8px",
+                            paddingBlock: 6,
+                            paddingInlineEnd: 8,
+                            paddingInlineStart: 8 + 16 * Math.min(depth, 4),
                             border: "none",
                             borderRadius: 6,
                             background: active ? "var(--bg-selected)" : "none",
@@ -3111,7 +3111,7 @@ export const ChatInput = memo(forwardRef<ChatInputHandle, Props>(function ChatIn
                             color: "var(--text-dim)",
                             fontFamily: "var(--font-mono)",
                           }}>
-                            {cwdBase} · {formatShortRelativeTime(session.modified, locale)}
+                            {kind && `${kind} · `}{cwdBase} · {formatShortRelativeTime(session.modified, locale)}
                           </span>
                         </button>
                       );

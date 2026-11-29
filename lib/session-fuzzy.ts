@@ -4,6 +4,7 @@
 // picking one adds a session reference to the composer
 // (lib/session-reference-target.ts), which the server quotes at send time.
 
+import { isHiddenRelation } from "./session-family";
 import type { SessionInfo } from "@/lib/types";
 
 export interface HashQueryMatch {
@@ -87,4 +88,51 @@ export function filterSessionEntries(
       || b.score - a.score
       || b.session.modified.localeCompare(a.session.modified));
   return scored.slice(0, limit).map((entry) => entry.session);
+}
+
+export interface SessionMentionRow {
+  session: SessionInfo;
+  depth: number;
+}
+
+type MentionNode = { session: SessionInfo; children: MentionNode[] };
+
+/** Lay out ranked matches under their actual parents, inserting only the ancestors needed for context. */
+export function groupSessionMatches(sessions: readonly SessionInfo[], ranked: readonly SessionInfo[]): SessionMentionRow[] {
+  const byId = new Map(sessions.map((session) => [session.id, session]));
+  const nodes = new Map<string, MentionNode>();
+  const roots: MentionNode[] = [];
+  for (const match of ranked) {
+    const path: SessionInfo[] = [];
+    const visited = new Set<string>();
+    let current: SessionInfo | undefined = match;
+    while (current && !nodes.has(current.id) && !visited.has(current.id)) {
+      path.push(current);
+      visited.add(current.id);
+      const relation: SessionInfo["relation"] = current.relation;
+      current = isHiddenRelation(relation) ? byId.get(relation.parentSessionId) : undefined;
+    }
+    // Missing or cyclic parent links must not hide a selectable match.
+    let children = (current && nodes.get(current.id)?.children) || roots;
+    for (const session of path.reverse()) {
+      const node: MentionNode = { session, children: [] };
+      nodes.set(session.id, node);
+      children.push(node);
+      children = node.children;
+    }
+  }
+  return flattenMentionTree(roots);
+}
+
+function flattenMentionTree(roots: MentionNode[]): SessionMentionRow[] {
+  const rows: SessionMentionRow[] = [];
+  const pending = roots.map((node) => ({ node, depth: 0 })).reverse();
+  while (pending.length > 0) {
+    const { node, depth } = pending.pop()!;
+    rows.push({ session: node.session, depth });
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      pending.push({ node: node.children[i], depth: depth + 1 });
+    }
+  }
+  return rows;
 }
