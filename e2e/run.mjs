@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { checkFilePanel, checkLargeHtmlStorage, filePanelFixture, largeStorageFixture } from "./file-panel.mjs";
+import { checkFilePanel, checkLargeHtmlStorage, checkLinkedSourceLines, filePanelFixture, largeStorageFixture, linkedSourceFixture } from "./file-panel.mjs";
 import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkComposerFocus } from "./composer-focus.mjs";
@@ -49,6 +49,7 @@ const previewFile = join(project, "preview.html");
 writeFileSync(previewFile, filePanelFixture);
 const largeStorageFile = join(project, "large-storage.html");
 writeFileSync(largeStorageFile, largeStorageFixture);
+writeFileSync(join(project, "linked-source.ts"), linkedSourceFixture);
 mkdirSync(sessionDir, { recursive: true });
 const timestamp = "2026-08-23T00:00:00.000Z";
 const LONG = "e2e-long-session";
@@ -147,7 +148,8 @@ try {
   writeSession(CODE_BACKGROUND, [
     message("user", null, "user", "E2E code background"),
     message("answer", "user", "assistant", [{ type: "text", text:
-      "```js\nconst x = 1;\n```\n\n```mermaid\ngraph TD\n A --> B\n```",
+      "```js\nconst x = 1;\n```\n\n```mermaid\ngraph TD\n A --> B\n```\n\n"
+      + "[linked-source.ts:82](linked-source.ts#L82) · [linked-source.ts:123-125](./linked-source.ts#L123-L125)",
     }]),
   ]);
   // The default page is 50 *visible* messages (user / assistant / compaction).
@@ -648,6 +650,7 @@ try {
     await page.goto(`${base}/?session=${CODE_BACKGROUND}`, { waitUntil: "domcontentloaded" });
     await page.locator(".markdown-code-block pre").waitFor();
     await checkCodeBackground(page);
+    await checkLinkedSourceLines(page);
     await checkStreamingMetrics(page);
     await checkModelSelector(page, { base, project, artifacts });
     assert.deepEqual(errors, [], `Browser errors at width ${viewport.width}`);

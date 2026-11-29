@@ -41,6 +41,8 @@ Coverage:
   A reply's Markdown source toggle preserves the original text, wraps long
   lines, and leaves other replies rendered. It works with the keyboard in the
   main chat and by touch in a side chat.
+- Assistant links with `#L82` or `#L123-L125` scroll to and highlight the
+  referenced source lines, including when the file tab is already open.
 - Chat width and font size persist, existing drafts resize, and short settings
   panels keep every language option reachable on desktop and mobile.
 - Interface/chat and monospace font lists and weights apply live, survive

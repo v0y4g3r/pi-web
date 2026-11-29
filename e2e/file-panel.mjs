@@ -41,6 +41,32 @@ document.documentElement.dataset.largeStorage = JSON.stringify({
 });
 </script><body><p>Large HTML preview ready</p><!--${"x".repeat(300 * 1024)}--></body></html>`;
 
+export const linkedSourceFixture = Array.from({ length: 200 }, (_, index) =>
+  `export const sample${index + 1} = ${index + 1};`).join("\n");
+
+export async function checkLinkedSourceLines(page) {
+  for (const [label, start, end] of [["linked-source.ts:82", 82, 82], ["linked-source.ts:123-125", 123, 125]]) {
+    await page.getByRole("link", { name: label, exact: true }).click();
+    // A highlighted row anywhere in the DOM isn't enough: it must be in the pane's viewport.
+    await page.waitForFunction(({ start, end }) => {
+      const content = document.querySelector("#file-panel .file-viewer-content");
+      if (!content?.scrollTop) return false;
+      const rows = [...content.querySelectorAll(".file-source-line.is-link-target")];
+      if (rows.length !== end - start + 1) return false;
+      const viewport = content.getBoundingClientRect();
+      return rows.every((row, index) => {
+        const bounds = row.getBoundingClientRect();
+        return Number(row.dataset.lineNumber) === start + index
+          && bounds.top >= viewport.top && bounds.bottom <= viewport.bottom
+          && getComputedStyle(row).backgroundColor !== "rgba(0, 0, 0, 0)";
+      });
+    }, { start, end });
+    // Keep the same file tab open to exercise the jump again on the next link.
+    await page.locator("#file-panel").getByRole("button", { name: "Hide file panel", exact: true }).click();
+  }
+  console.log(`PASS: assistant source anchors scroll and highlight a line and range at ${page.viewportSize().width}px`);
+}
+
 export async function checkFilePanel(page, filePath) {
   const showSidebar = page.getByRole("button", { name: "Show sidebar", exact: true });
   if (await showSidebar.isVisible()) await showSidebar.click();
