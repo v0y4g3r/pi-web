@@ -206,8 +206,10 @@ export function GitHistoryPanel({ cwd }: Props) {
       : []),
     ...branchOptions.map(({ fullName, ...option }) => ({ ...option, value: fullName })),
   ];
+  // An automatic target follows this worktree's HEAD without pinning a branch.
+  const automaticTargetLabel = currentBranch ?? "HEAD";
   const targetOptions: GitBranchOption[] = [
-    { value: "", label: currentBranch ? t("git.compareTargetCurrent", { name: currentBranch }) : t("git.compareTarget") },
+    { value: "", label: currentBranch ? t("git.compareTargetCurrent", { name: currentBranch }) : automaticTargetLabel },
     ...branchOptions,
   ];
 
@@ -254,7 +256,7 @@ export function GitHistoryPanel({ cwd }: Props) {
             label={t("git.compareTarget")}
             value={target ?? ""}
             options={targetOptions}
-            placeholder={currentBranch ? t("git.compareTargetCurrent", { name: currentBranch }) : t("git.compareTarget")}
+            placeholder={automaticTargetLabel}
             onChange={(value) => setTarget(value || null)}
           />
           <GitPanelButton
