@@ -74,11 +74,13 @@ Coverage:
   On POSIX, the GitHub PR form uses a fixture `gh` on PATH to check out a
   real detached worktree without network credentials, then moves the fresh
   composer and its draft there by keyboard on desktop and by touch on mobile.
-- Archive and Delete ask about an existing linked checkout, never the main
-  checkout. Cancel and the unchecked default preserve it. Opting in can
-  remove a clean checkout without deleting its branch. Bulk archive leaves
-  history intact, and Undo does not recreate the checkout. On touch, a
-  checkout with local edits stays after archive and the dialog says why.
+- Sidebar Archive and Delete ask about an existing linked checkout of a main
+  session, never the main checkout. Deleting a subagent or side chat from
+  Agents keeps its checkout without asking. Cancel and the unchecked default
+  preserve the checkout in the sidebar dialog. Opting in can remove a clean
+  checkout without deleting its branch. Bulk archive leaves history intact,
+  and Undo does not recreate the checkout. On touch, a checkout with local
+  edits stays after archive and the dialog says why.
 - Ctrl+B opens or focuses Sessions, and hides the sidebar when the list has
   focus. Up/Down moves focus without navigating; Enter opens the session
   in place, dismisses the mobile drawer and puts the caret in its composer.

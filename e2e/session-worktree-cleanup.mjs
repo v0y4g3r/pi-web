@@ -19,7 +19,25 @@ export function seedSessionWorktreeCleanup({ agentDir, writeSession, sessionPath
   const dirty = seed("dirty", join(realpathSync(agentDir), "checkout with a local edit"));
   for (const { cwd, branch } of [clean, dirty]) repo.git("worktree", "add", "-b", branch, cwd);
   writeFileSync(join(dirty.cwd, "keep.txt"), "local edit\n");
-  return { repo, root, clean, dirty };
+  const members = [
+    ["subagent", "Cleanup worker"],
+    ["side", "Cleanup side chat"],
+  ].map(([kind, title]) => {
+    const id = `${clean.id}-${kind}`;
+    const question = message("question", "title", "user", title);
+    const { timestamp } = question;
+    const relation = kind === "subagent"
+      ? { parentSessionPath: clean.log, profile: "Explore", description: title }
+      : { createdAt: timestamp };
+    writeSession(id, [
+      { type: "custom", customType: `pi-web:${kind}`, id: "meta", parentId: null, timestamp,
+        data: { version: 1, parentSessionId: clean.id, ...relation } },
+      { type: "session_info", id: "title", parentId: "meta", timestamp, name: title },
+      question,
+    ], clean.log, clean.cwd);
+    return { id, title };
+  });
+  return { repo, root, clean, dirty, members };
 }
 
 const row = (page, id) => page.locator(`[data-row-key="session:group:${id}"]`);
@@ -51,6 +69,30 @@ async function requestDelete(page, session, options) {
   await sessionRow.click({ button: "right" });
   await page.getByRole("menuitem", { name: /^Delete/ }).click(options);
   return sessionRow.getByRole("button", { name: "Delete", exact: true });
+}
+
+async function checkMemberDeletesKeepWorktree(page, { clean, members }) {
+  const toggle = page.getByRole("button", { name: "Agents", exact: true });
+  const agents = page.getByRole("listbox", { name: "Agents", exact: true });
+  const deleteLabel = { name: "Delete", exact: true };
+  const worktreeChoice = page.getByRole("dialog", { name: "Delete sessions (1)", exact: true });
+  await toggle.click();
+  for (const { id, title } of members) {
+    const member = agents.getByRole("option").filter({ hasText: title });
+    await member.locator("..").getByRole("button", deleteLabel).click();
+    const confirm = agents.getByRole("button", { name: "Cancel", exact: true }).locator("..").getByRole("button", deleteLabel);
+    const [response] = await Promise.all([
+      page.waitForResponse((res) => res.url().endsWith(`/api/sessions/${id}`) && res.request().method() === "DELETE"),
+      confirm.click(),
+    ]);
+    assert.ok(response.ok());
+    assert.deepEqual((await response.json()).deleted, [id]);
+    assert.equal(await worktreeChoice.count(), 0, `${title} needs only the session confirmation`);
+    assert.ok(existsSync(clean.cwd), "the shared checkout stays");
+  }
+  assert.ok(existsSync(clean.log), "the main session stays");
+  await toggle.click();
+  console.log("PASS: deleting a subagent or a side chat needs no worktree choice and keeps the main session and checkout");
 }
 
 async function checkBulkArchiveWorktree(page, { root, dirty, repo }) {
@@ -108,6 +150,7 @@ export async function checkSessionWorktreeCleanup(page, { base, fixture }) {
 
   await cleanRow.getByRole("link").click();
   await page.waitForURL((url) => url.searchParams.get("session") === clean.id);
+  await checkMemberDeletesKeepWorktree(page, fixture);
   // Shift skips the old session question, never the optional worktree choice.
   await requestDelete(page, clean, { modifiers: ["Shift"] });
   await checkbox.check();

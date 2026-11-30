@@ -313,7 +313,6 @@ export interface SessionSidebarControl {
   focusSessionList(): void;
   /** Acknowledge one family member's activity without selecting its chat. */
   markMemberRead(sessionId: string): void;
-  runSessionWorktreeAction: RunSessionWorktreeAction;
   /**
    * Opens the folder picker; the validated folder goes to `onPicked`, which
    * decides whether to start there. Focus goes back to `returnFocusTo` when
@@ -1772,8 +1771,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     },
     refreshWorktrees,
     createWorktree,
-    runSessionWorktreeAction,
-  }), [createWorktree, refreshWorktrees, runSessionWorktreeAction, sendRead, setArchiveView, switchTab]);
+  }), [createWorktree, refreshWorktrees, sendRead, setArchiveView, switchTab]);
 
   // Header "+": a new session in the sidebar's current cwd (worktree).
   const handleNewSession = useCallback(() => {
