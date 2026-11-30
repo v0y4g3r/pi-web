@@ -42,6 +42,8 @@ export async function checkNewSessionWorktreeMenu(page, { base, fixture, wrap = 
   const picker = page.getByRole("group", { name: "New session location", exact: true });
   await picker.getByTitle(`Worktree: ${fixture.root}`, { exact: true }).click();
   const menu = page.getByRole("menu", { name: "Switch worktree", exact: true });
+  const firstItem = menu.getByRole("menuitem").or(menu.getByRole("menuitemradio")).first();
+  assert.equal((await firstItem.innerText()).trim(), "New worktree…", "creation comes before existing checkouts");
   const choice = menu.getByRole("menuitemradio", { name: fixture.branch, exact: true });
   const textLayout = await choice.locator(".sidebar-menu-label").evaluate((label) => {
     const range = document.createRange();
@@ -62,7 +64,7 @@ export async function checkNewSessionWorktreeMenu(page, { base, fixture, wrap = 
   assert.equal(textLayout.wrapped, wrap, "the name wraps only when it cannot fit on one line");
   await choice.click();
   await page.waitForURL((url) => url.searchParams.get("cwd") === fixture.worktree);
-  console.log(`PASS: the new-session worktree menu shows the full branch at ${width}px`);
+  console.log(`PASS: the new-session worktree menu puts creation first and shows the full branch at ${width}px`);
 }
 
 export async function checkNewSessionFromPullRequest(page, { base, fixture, number, touch = false }) {

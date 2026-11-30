@@ -51,7 +51,7 @@ interface MenuState {
   anchor: SidebarMenuAnchor;
   opener: HTMLElement;
   width: number;
-  /** In place of the worktree list (classic: below it, or in the checkout's row). */
+  /** In place of the worktree list (desktop Files picker: below it or in the checkout's row). */
   body: MenuBody | null;
   /** A checkout is being removed from the list: the remove buttons wait. */
   removing: boolean;
@@ -236,9 +236,8 @@ export function ProjectWorktreePicker({
   // The files' picker, either way its boxes are laid out.
   const stacked = layout !== "inline";
   const inline = !stacked;
-  // The menus on a desktop look as main's dropdowns did: whole paths,
-  // "Custom path…", the "New worktree…" form under the list, a dirty
-  // checkout's question in its row. A phone keeps the sheet.
+  // Desktop menus keep the classic look: whole paths and "Custom path…".
+  // A phone keeps the sheet.
   const classic = !mobile;
   const { project, worktrees } = context;
   const current = currentWorktreeOf(context);
@@ -403,8 +402,8 @@ export function ProjectWorktreePicker({
     ];
   };
 
-  const worktreeItems = (): SidebarMenuItem[] => [
-    ...(worktrees ?? []).map((worktree): SidebarMenuItem => classic && body?.kind === "remove" && body.dirty && body.worktree.path === worktree.path ? {
+  const checkoutItems = () => (worktrees ?? []).map((worktree): SidebarMenuItem => (
+    classic && body?.kind === "remove" && body.dirty && body.worktree.path === worktree.path ? {
       type: "custom",
       id: `worktree:${worktree.path}`,
       content: (
@@ -438,10 +437,13 @@ export function ProjectWorktreePicker({
           onPick({ cwd: worktree.path, projectKey: project.key, projectRoot: project.root }, "worktree");
         }
       },
-    }),
-    // Classic: no line of its own (the rows have theirs), and gone while its form shows below.
-    ...(classic ? [] : [{ type: "separator", id: "separator" } as const]),
-    ...(classic && body?.kind === "create" ? [] : [{
+    }
+  ));
+
+  const worktreeItems = (): SidebarMenuItem[] => {
+    const checkouts = checkoutItems();
+    if (body?.kind === "create") return checkouts;
+    const createItem: SidebarMenuItem = {
       type: "item",
       id: "new-worktree",
       label: t("sidebar.newWorktree"),
@@ -450,8 +452,13 @@ export function ProjectWorktreePicker({
         keepOpen();
         showCreateForm("branch");
       },
-    } satisfies SidebarMenuItem]),
-  ];
+    };
+    // In the desktop Files menu the last checkout row already draws this line.
+    const separator: SidebarMenuItem[] = checkouts.length > 0 && (inline || !classic)
+      ? [{ type: "separator", id: "separator" }]
+      : [];
+    return inline ? [createItem, ...separator, ...checkouts] : [...checkouts, ...separator, createItem];
+  };
 
   const body = menu?.kind === "worktree" ? menu.body : null;
   const createForm = body?.kind === "create" ? (
@@ -470,9 +477,10 @@ export function ProjectWorktreePicker({
   // The form or question in place of the list, as one child that is null for
   // a list: the menu would take two side by side (an array) for a body.
   let menuBody: ReactNode = null;
-  // Classic: the form, or what went wrong, under the list.
   let menuFooter: ReactNode = null;
-  if (classic && menu?.kind === "worktree") {
+  // The composer replaces the list so opening its first row never puts the
+  // focused form below a long list's scroll area. Files keeps its footer.
+  if (classic && stacked && menu?.kind === "worktree") {
     menuTitle = t("sidebar.switchWorktree");
     menuItems = worktreeItems();
     if (createForm) {
