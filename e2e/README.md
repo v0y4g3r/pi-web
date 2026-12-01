@@ -78,9 +78,11 @@ Coverage:
   session, never the main checkout. Deleting a subagent or side chat from
   Agents keeps its checkout without asking. Cancel and the unchecked default
   preserve the checkout in the sidebar dialog. Opting in can remove a clean
-  checkout without deleting its branch. Bulk archive leaves history intact,
-  and Undo does not recreate the checkout. On touch, a checkout with local
-  edits stays after archive and the dialog says why.
+  checkout without deleting its branch. On touch, Archive shows a scrollable
+  list of dirty files, keeps removal disabled until Force delete is checked,
+  and clears removal when force is revoked. Bulk archive force-removes a dirty
+  checkout only after both boxes are checked, preserves the branch and session
+  history, and Undo does not recreate the checkout.
 - Ctrl+B opens or focuses Sessions, and hides the sidebar when the list has
   focus. Up/Down moves focus without navigating; Enter opens the session
   in place, dismisses the mobile drawer and puts the caret in its composer.

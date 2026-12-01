@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { existsSync } from "fs";
-import { addPullRequestWorktree, addWorktree, findCurrentWorktreePath, listWorktrees, removeWorktree, resolveProject, WorktreeBranchInUseError, worktreeRemovalRequiresForce } from "@/lib/worktree";
+import { addPullRequestWorktree, addWorktree, findCurrentWorktreePath, listWorktrees, readWorktreeRemovalPreview, removeWorktree, resolveProject, WorktreeBranchInUseError, worktreeRemovalRequiresForce } from "@/lib/worktree";
 import { PullRequestWorktreeError } from "@/lib/github-pr-worktree";
 import { allowFileRoot, getAllowedFileRoots, isExistingFilePathAllowed, isFilePathAllowed } from "@/lib/file-access";
 import { projectIdentityKey } from "@/lib/project-identity";
@@ -20,9 +20,11 @@ async function checkCwdAllowed(cwd: string): Promise<NextResponse | null> {
 }
 
 // GET /api/worktrees?cwd=  →  { projectRoot, projectKey, isGit, isTopLevel, currentWorktreePath, worktrees }
+// &removalPreview=1 inspects just the current linked checkout for the archive dialog.
 export async function GET(req: Request) {
   try {
-    const cwd = new URL(req.url).searchParams.get("cwd");
+    const params = new URL(req.url).searchParams;
+    const cwd = params.get("cwd");
     if (!cwd) {
       return NextResponse.json({ error: "cwd is required" }, { status: 400 });
     }
@@ -45,6 +47,11 @@ export async function GET(req: Request) {
     // file explorer to browse them even before they have any session (the
     // in-memory allowlist from addWorktree does not survive server restarts).
     for (const w of worktrees) allowFileRoot(w.path);
+    const previewRequested = params.get("removalPreview") === "1";
+    // A failed status read must not be mistaken for a clean checkout.
+    const removalPreview = previewRequested && currentWorktreePath && worktrees.some((w) => w.path === currentWorktreePath && !w.isMain)
+      ? await readWorktreeRemovalPreview(currentWorktreePath).catch(() => null)
+      : undefined;
     return NextResponse.json({
       projectRoot: project.projectRoot,
       projectKey: projectIdentityKey(project.projectRoot),
@@ -52,7 +59,8 @@ export async function GET(req: Request) {
       isTopLevel: project.isTopLevel,
       currentWorktreePath,
       worktrees,
-    });
+      removalPreview,
+    }, previewRequested ? { headers: { "Cache-Control": "no-store" } } : undefined);
   } catch (error) {
     return NextResponse.json({ error: String(error) }, { status: 500 });
   }

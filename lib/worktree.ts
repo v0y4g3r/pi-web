@@ -5,6 +5,8 @@ import { basename, dirname, join, resolve } from "path";
 import { promisify } from "util";
 import { allowFileRoot } from "./allowed-roots";
 import { projectGitEnvironment } from "./git-environment";
+import { runGit } from "./git-exec";
+import { parseGitPorcelainV1 } from "./git-status";
 import { samePath, toNativePath } from "./paths";
 import { errorMessage } from "./errors";
 import {
@@ -376,6 +378,24 @@ function findWorktreeByPath(worktrees: readonly WorktreeInfo[], candidate: strin
 
 export function findCurrentWorktreePath(worktrees: readonly WorktreeInfo[], cwd: string): string | null {
   return findWorktreeByPath(worktrees, realPathOrSelf(cwd))?.path ?? null;
+}
+
+export interface WorktreeRemovalPreview {
+  paths: string[];
+  total: number;
+}
+
+const MAX_REMOVAL_PREVIEW_PATHS = 250;
+
+/** Names only: the archive dialog does not need stat or diff data. */
+export async function readWorktreeRemovalPreview(worktreePath: string): Promise<WorktreeRemovalPreview> {
+  const output = await runGit(worktreePath, [
+    "--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z",
+    "--untracked-files=all", "--ignore-submodules=none", "--no-renames",
+  ]);
+  // A staged deletion and an untracked replacement can name the same path.
+  const paths = [...new Set(parseGitPorcelainV1(output).map(({ path }) => path))];
+  return { paths: paths.slice(0, MAX_REMOVAL_PREVIEW_PATHS), total: paths.length };
 }
 
 function sanitizeBranchForDir(branch: string): string {

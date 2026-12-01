@@ -680,10 +680,33 @@ a.session-tree-main {
   background: var(--bg);
   cursor: pointer;
 }
+.session-worktree-paths label:has(input:disabled) {
+  cursor: default;
+}
 .session-worktree-paths input {
   flex: none;
   margin-top: 3px;
   accent-color: var(--accent);
+}
+.session-worktree-local-changes {
+  margin: 0 0 8px 14px;
+}
+.session-worktree-changed-files {
+  max-height: min(176px, 28dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+}
+.session-worktree-changed-files li {
+  padding: 2px 0;
+}
+.session-worktree-paths .session-worktree-force {
+  margin-top: 6px;
+  font-weight: 600;
+  background: none;
 }
 .session-worktree-paths code {
   white-space: pre-wrap;

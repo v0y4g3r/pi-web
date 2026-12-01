@@ -19,6 +19,9 @@ export function seedSessionWorktreeCleanup({ agentDir, writeSession, sessionPath
   const dirty = seed("dirty", join(realpathSync(agentDir), "checkout with a local edit"));
   for (const { cwd, branch } of [clean, dirty]) repo.git("worktree", "add", "-b", branch, cwd);
   writeFileSync(join(dirty.cwd, "keep.txt"), "local edit\n");
+  for (let index = 0; index < 24; index++) {
+    writeFileSync(join(dirty.cwd, `local note ${index}.txt`), "untracked note\n");
+  }
   const members = [
     ["subagent", "Cleanup worker"],
     ["side", "Cleanup side chat"],
@@ -96,17 +99,28 @@ async function checkMemberDeletesKeepWorktree(page, { clean, members }) {
 }
 
 async function checkBulkArchiveWorktree(page, { root, dirty, repo }) {
-  // The phone check left this test checkout intact; discard the fixture edit only.
-  repo.git("-C", dirty.cwd, "restore", "--", "keep.txt");
   const name = basename(root.cwd);
   const list = page.locator("#session-sidebar-panel-sessions");
   await list.getByRole("button", { name, exact: true }).hover();
   await list.getByRole("button", { name: `${name} actions`, exact: true }).click();
   await page.getByRole("menuitem", { name: /Archive sessions older than 7 days/ }).click();
   const choice = page.getByRole("dialog", { name: "Archive sessions (2)", exact: true });
-  await choice.getByRole("checkbox", { name: dirty.cwd, exact: true }).check();
-  assert.equal(await choice.getByRole("checkbox").count(), 1, "the main checkout is not a bulk cleanup option");
-  assert.ok((await archiveReply(page, dirty, archive(choice))).ok());
+  const remove = choice.getByRole("checkbox", { name: dirty.cwd, exact: true });
+  const force = choice.getByRole("checkbox", { name: "Force delete", exact: true });
+  await force.waitFor();
+  assert.equal(await force.isChecked(), false);
+  assert.equal(await remove.isDisabled(), true);
+  await force.check();
+  assert.equal(await remove.isChecked(), false, "force approval alone does not select the checkout");
+  await remove.check();
+  assert.equal(await choice.getByRole("checkbox").count(), 2, "only the linked checkout and its force confirmation are offered");
+  const [archived, removed] = await Promise.all([
+    archiveReply(page, dirty, archive(choice)),
+    page.waitForResponse((res) => res.url().endsWith("/api/worktrees") && res.request().method() === "DELETE"),
+  ]);
+  assert.ok(archived.ok());
+  assert.ok(removed.ok());
+  assert.equal(removed.request().postDataJSON().force, true);
   await choice.waitFor({ state: "hidden" });
   assert.equal(existsSync(dirty.cwd), false);
   assert.ok(existsSync(dirty.log), "an opted-in archive keeps the saved session");
@@ -114,7 +128,7 @@ async function checkBulkArchiveWorktree(page, { root, dirty, repo }) {
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await row(page, root.id).waitFor();
   assert.equal(existsSync(dirty.cwd), false, "archive Undo restores visibility, not the checkout");
-  console.log("PASS: bulk archive removes only a checked linked worktree, retaining its sessions and branch");
+  console.log("PASS: bulk archive force-deletes a dirty linked checkout only after two opt-ins, retaining sessions and branch");
 }
 
 export async function checkSessionWorktreeCleanup(page, { base, fixture }) {
@@ -179,16 +193,27 @@ export async function checkDirtySessionWorktree(page, { base, fixture }) {
   await page.getByRole("menuitem", { name: /^Archive\b/ }).tap();
   const choice = page.getByRole("dialog", { name: "Archive sessions (1)", exact: true });
   const checkbox = choice.getByRole("checkbox", { name: realpathSync(dirty.cwd), exact: true });
+  const force = choice.getByRole("checkbox", { name: "Force delete", exact: true });
+  await force.waitFor();
+  assert.equal(await checkbox.isDisabled(), true);
+  assert.equal(await force.isChecked(), false);
+  await choice.getByText(/Force deletion permanently discards local files/).waitFor();
+  const files = choice.getByRole("region", { name: "Changed files", exact: true });
+  assert.equal(await files.getByText("keep.txt", { exact: true }).count(), 1);
+  assert.equal(await files.getByText("local note 23.txt", { exact: true }).count(), 1);
+  assert.ok(await files.evaluate((list) => list.scrollHeight > list.clientHeight), "the long file list scrolls inside the dialog");
+  await force.tap();
   await checkbox.tap();
+  assert.equal(await checkbox.isChecked(), true);
+  await force.tap();
+  assert.equal(await checkbox.isDisabled(), true);
+  assert.equal(await checkbox.isChecked(), false, "revoking force also clears removal");
   assert.ok((await archiveReply(page, dirty, archive(choice))).ok());
-  const alert = choice.getByRole("alert");
-  await alert.getByText(/Git found local changes or submodules/).waitFor();
-  assert.ok((await alert.textContent()).includes(realpathSync(dirty.cwd)));
+  await choice.waitFor({ state: "hidden" });
   assert.ok(existsSync(dirty.log));
-  assert.ok(existsSync(dirty.cwd), "the opt-in never forces removal of local changes");
-  await choice.getByRole("button", { name: "Close", exact: true }).tap();
+  assert.ok(existsSync(join(dirty.cwd, "keep.txt")), "archiving without force keeps the dirty checkout");
   await row(page, dirty.id).waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Undo", exact: true }).tap();
   await row(page, dirty.id).waitFor();
-  console.log("PASS: a phone can archive while Git keeps the dirty worktree and reports its path");
+  console.log("PASS: a phone previews dirty files in a scrollable list and can archive without removing the checkout");
 }

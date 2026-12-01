@@ -5,7 +5,7 @@ import type { SessionInfo } from "@/lib/types";
 import { listSessionFamilies, type SessionFamily, isHiddenRelation } from "@/lib/session-family";
 import { clearDraft } from "@/lib/draft-store";
 import { deleteSessionMember } from "@/lib/session-delete-client";
-import { findSessionWorktrees, type RunSessionWorktreeAction, type SessionWorktree } from "@/lib/session-worktrees";
+import { findSessionWorktrees, type ConfirmedWorktreeRemoval, type RunSessionWorktreeAction } from "@/lib/session-worktrees";
 import { dispatchSessionRowContextMenu } from "@/lib/session-row-context-menu";
 import { newSessionDeepLink, sessionDeepLink } from "@/lib/session-links";
 import { getProjectActivity, getRecentProjects } from "@/lib/project-groups";
@@ -1645,7 +1645,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     }
   }, [t]);
 
-  const removeConfirmedWorktrees = useCallback(async (selected: readonly SessionWorktree[], completedIds: readonly string[]) => {
+  const removeConfirmedWorktrees = useCallback(async (selected: readonly ConfirmedWorktreeRemoval[], completedIds: readonly string[]) => {
     const completed = new Set(completedIds);
     const errors: string[] = [];
     for (const checkout of selected) {
@@ -1653,7 +1653,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
         errors.push(t("sidebar.sessionWorktreeRetained", { path: checkout.path }));
         continue;
       }
-      const removal = await handleRemoveWorktree(checkout, checkout.path, false);
+      const removal = await handleRemoveWorktree(checkout, checkout.path, checkout.force);
       if (removal !== "removed") errors.push(t("sidebar.sessionWorktreeRemoveFailed", {
         path: checkout.path,
         error: removal === "dirty" ? t("sidebar.sessionWorktreeDirty") : removal.error,
@@ -1672,7 +1672,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     if (worktreeDecisionPending.current) return;
     worktreeDecisionPending.current = true;
     try {
-      const worktrees = await findSessionWorktrees(sessions).catch((error: unknown) => {
+      const worktrees = await findSessionWorktrees(sessions, action).catch((error: unknown) => {
         showToast(t("sidebar.sessionWorktreeLookupFailed", { error: String(error) }));
         return null;
       });

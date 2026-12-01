@@ -3,14 +3,75 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "@/hooks/useI18n";
-import type { SessionWorktree, SessionWorktreeAction } from "@/lib/session-worktrees";
+import type { ConfirmedWorktreeRemoval, SessionWorktree, SessionWorktreeAction } from "@/lib/session-worktrees";
 
 export interface SessionWorktreeDecision {
   action: SessionWorktreeAction;
   sessionCount: number;
   worktrees: readonly SessionWorktree[];
-  apply: (selected: readonly SessionWorktree[]) => Promise<string[]>;
+  apply: (selected: readonly ConfirmedWorktreeRemoval[]) => Promise<string[]>;
   onClose: () => void;
+}
+
+type WorktreeChoice = "force-approved" | "remove" | "force-remove";
+
+function isRemoval(choice: WorktreeChoice | undefined): boolean {
+  return choice === "remove" || choice === "force-remove";
+}
+
+function WorktreeOption({ worktree, choice, busy, onChoose }: {
+  worktree: SessionWorktree;
+  choice?: WorktreeChoice;
+  busy: boolean;
+  onChoose: (choice?: WorktreeChoice) => void;
+}) {
+  const { t } = useI18n();
+  const pathId = useId();
+  const warningId = useId();
+  const { path, removalPreview } = worktree;
+  const dirty = removalPreview != null && removalPreview.total > 0;
+  const forceApproved = choice === "force-approved" || choice === "force-remove";
+  const canRemove = removalPreview !== null && (!dirty || forceApproved);
+
+  return (
+    <li>
+      <label>
+        <input
+          type="checkbox"
+          checked={isRemoval(choice)}
+          disabled={busy || !canRemove}
+          onChange={(event) => onChoose(event.currentTarget.checked
+            ? (dirty ? "force-remove" : "remove")
+            : (dirty ? "force-approved" : undefined))}
+        />
+        <code id={pathId}>{path}</code>
+      </label>
+      {removalPreview === null && <p>{t("sidebar.sessionWorktreePreviewUnavailable")}</p>}
+      {dirty && (
+        <div className="session-worktree-local-changes">
+          <p id={warningId}>{t("sidebar.sessionWorktreeForceWarning")}</p>
+          <div className="session-worktree-changed-files" role="region" aria-label={t("sidebar.sessionWorktreeChangedFiles")} tabIndex={0}>
+            <ul>
+              {removalPreview.paths.map((file) => <li key={file}><code>{file}</code></li>)}
+            </ul>
+          </div>
+          {removalPreview.paths.length < removalPreview.total && (
+            <p>{t("sidebar.sessionWorktreeMoreFiles", { shown: removalPreview.paths.length, total: removalPreview.total })}</p>
+          )}
+          <label className="session-worktree-force">
+            <input
+              type="checkbox"
+              checked={forceApproved}
+              disabled={busy}
+              aria-describedby={`${pathId} ${warningId}`}
+              onChange={(event) => onChoose(event.currentTarget.checked ? "force-approved" : undefined)}
+            />
+            {t("sidebar.sessionWorktreeForceDelete")}
+          </label>
+        </div>
+      )}
+    </li>
+  );
 }
 
 export function SessionWorktreeDialog({ decision }: { decision: SessionWorktreeDecision }) {
@@ -21,7 +82,11 @@ export function SessionWorktreeDialog({ decision }: { decision: SessionWorktreeD
   const pendingRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [choices, setChoices] = useState<ReadonlyMap<string, WorktreeChoice>>(() => new Map());
+  const selected = decision.worktrees.flatMap(({ path, root, sessionIds }) => {
+    const choice = choices.get(path);
+    return isRemoval(choice) ? [{ path, root, sessionIds, force: choice === "force-remove" }] : [];
+  });
   const actionLabel = t(decision.action === "archive" ? "sidebar.archive" : "sidebar.delete");
 
   useLayoutEffect(() => {
@@ -36,7 +101,7 @@ export function SessionWorktreeDialog({ decision }: { decision: SessionWorktreeD
     if (pendingRef.current) return;
     pendingRef.current = true;
     setBusy(true);
-    const failures = await decision.apply(decision.worktrees.filter(({ path }) => selected.has(path))).catch((error: unknown) => [String(error)]);
+    const failures = await decision.apply(selected).catch((error: unknown) => [String(error)]);
     if (failures.length === 0) {
       decision.onClose();
       return;
@@ -74,29 +139,22 @@ export function SessionWorktreeDialog({ decision }: { decision: SessionWorktreeD
         <>
           <p>{t("sidebar.sessionWorktreeMessage")}</p>
           <ul className="session-worktree-paths">
-            {decision.worktrees.map(({ path }) => (
-              <li key={path}>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={selected.has(path)}
-                    disabled={busy}
-                    onChange={(event) => {
-                      const checked = event.currentTarget.checked;
-                      setSelected((prev) => {
-                        const next = new Set(prev);
-                        if (checked) next.add(path);
-                        else next.delete(path);
-                        return next;
-                      });
-                    }}
-                  />
-                  <code>{path}</code>
-                </label>
-              </li>
+            {decision.worktrees.map((worktree) => (
+              <WorktreeOption
+                key={worktree.path}
+                worktree={worktree}
+                choice={choices.get(worktree.path)}
+                busy={busy}
+                onChoose={(choice) => setChoices((previous) => {
+                  const next = new Map(previous);
+                  if (choice) next.set(worktree.path, choice);
+                  else next.delete(worktree.path);
+                  return next;
+                })}
+              />
             ))}
           </ul>
-          {selected.size > 0 && <p>{t("sidebar.sessionWorktreeRemoveHint")}</p>}
+          {selected.length > 0 && <p>{t("sidebar.sessionWorktreeRemoveHint")}</p>}
         </>
       )}
       <div className="session-worktree-buttons">
@@ -106,7 +164,7 @@ export function SessionWorktreeDialog({ decision }: { decision: SessionWorktreeD
         {errors.length === 0 && (
           <button
             type="button"
-            className={decision.action === "delete" ? "session-tree-confirm-delete" : "session-tree-confirm-cancel"}
+            className={decision.action === "delete" || selected.some(({ force }) => force) ? "session-tree-confirm-delete" : "session-tree-confirm-cancel"}
             disabled={busy}
             onClick={() => { void confirm(); }}
           >

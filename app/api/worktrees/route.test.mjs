@@ -11,11 +11,11 @@ const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() } });
 const { GET, POST, DELETE } = await jiti.import("./route.ts");
 const { allowFileRoot } = await jiti.import("../../../lib/allowed-roots.ts");
 
-function removeCheckout(cwd, path) {
+function removeCheckout(cwd, path, force = false) {
   return DELETE(new Request("http://localhost/api/worktrees", {
     method: "DELETE",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ cwd, path }),
+    body: JSON.stringify({ cwd, path, force }),
   }));
 }
 
@@ -45,7 +45,7 @@ test("checkout removal refuses active sessions below it, without treating a sibl
     ["busy", { cwd: join(linked, "src"), isRunning: () => true }],
     ["sibling", { cwd: sibling, isRunning: () => true }],
   ]);
-  const busy = await removeCheckout(repo.root, linked);
+  const busy = await removeCheckout(repo.root, linked, true);
   assert.equal(busy.status, 409);
   assert.equal((await busy.json()).code, "worktree-busy");
   assert.ok(existsSync(join(linked, "src", "keep.txt")));
@@ -56,6 +56,43 @@ test("checkout removal refuses active sessions below it, without treating a sibl
   assert.equal(existsSync(linked), false);
   assert.ok(existsSync(sibling));
   repo.git("show-ref", "--verify", "refs/heads/topic");
+});
+
+test("archive preview reports fresh local changes only for the linked checkout", async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pi-web-worktree-preview-")));
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = join(dir, "agent");
+  t.after(() => {
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const repo = scratchRepo(dir);
+  repo.write("keep.txt", "committed\n");
+  repo.write(".gitignore", "ignored.txt\n");
+  repo.commit("test checkout");
+  const linked = join(dir, "linked checkout");
+  repo.git("worktree", "add", "-b", "topic", linked);
+  allowFileRoot(repo.root);
+  allowFileRoot(linked);
+  const preview = async (cwd, flag = "&removalPreview=1") => {
+    const response = await GET(new Request(`http://localhost/api/worktrees?cwd=${encodeURIComponent(cwd)}${flag}`));
+    assert.equal(response.status, 200);
+    return (await response.json()).removalPreview;
+  };
+  assert.deepEqual(await preview(linked), { paths: [], total: 0 });
+  writeFileSync(join(linked, "keep.txt"), "unstaged\n");
+  writeFileSync(join(linked, "staged.txt"), "staged\n");
+  repo.git("-C", linked, "add", "--", "staged.txt");
+  writeFileSync(join(linked, "local notes 中文.txt"), "untracked\n");
+  writeFileSync(join(linked, "ignored.txt"), "ignored\n");
+  assert.equal(await preview(linked, ""), undefined);
+  assert.equal(await preview(repo.root), undefined);
+  const dirty = await preview(linked);
+  assert.equal(dirty.total, 3);
+  assert.deepEqual([...dirty.paths].sort(), ["keep.txt", "local notes 中文.txt", "staged.txt"]);
+  assert.equal((await removeCheckout(repo.root, linked)).status, 409);
+  assert.equal(readFileSync(join(linked, "keep.txt"), "utf8"), "unstaged\n");
 });
 
 // POSIX test executable stands in for gh; don't rely on machine credentials.
