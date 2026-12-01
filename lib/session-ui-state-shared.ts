@@ -1,7 +1,7 @@
 // The sidebar's own UI state for sessions and projects: which session families
 // are pinned or archived, which projects are pinned, the order of the project
-// groups, the names the user gave projects, and when sessions were last read
-// (each browser's unread markers clear against it). It is pi-web's state,
+// groups, project display names, shared read times and unread main-session
+// completions. It is pi-web's state,
 // never written into a session's `.jsonl`, so the pi CLI does not see it. The
 // server keeps it in `pi-web-session-state.json` in the agent dir
 // (`lib/session-ui-state.ts`); this module holds the types and the pure rules
@@ -34,6 +34,9 @@ export const PROJECT_NAMES_MAX_BYTES = 256 * 1024;
  * against a marker set after an earlier read, so old ones are cheap to lose.
  */
 export const MAX_READ_AT_ENTRIES = 2000;
+/** Keep the newest unread completions; bound their keys as well as their count. */
+const MAX_COMPLETION_ENTRIES = 2000;
+const MAX_COMPLETION_ID_LENGTH = 128;
 
 /** Epoch ms, keyed by the FAMILY ROOT session id. */
 export interface SessionUiFamilyState { pinnedAt?: number; archivedAt?: number }
@@ -61,10 +64,11 @@ export interface SessionUiState {
   /**
    * When the session was last seen by someone actually looking at a page
    * (the server's epoch ms, keyed by session id; `lib/unread-markers.ts`).
-   * Each browser keeps its own unread markers; a read here clears the ones
-   * set before it, in every browser. Absent while empty.
+   * Clears both shared completions and local marks it covers. Absent while empty.
    */
   readAt?: Record<string, number>;
+  /** Server-recorded task completions not yet covered by a read, keyed by main session id. */
+  completedAt?: Record<string, number>;
 }
 /** Where a moved project goes, next to its anchor. */
 export type ProjectMovePosition = "before" | "after";
@@ -262,18 +266,41 @@ export function normalizeSessionUiState(value: unknown): SessionUiState | null {
     for (const [id, at] of Object.entries(value.readAt)) {
       if (isSessionId(id) && isTimestamp(at)) reads[id] = at;
     }
-    const capped = capReadAt(reads);
+    const capped = capSessionTimes(reads, MAX_READ_AT_ENTRIES);
     if (Object.keys(capped).length > 0) state.readAt = capped;
+  }
+  if (isPlainObject(value.completedAt)) {
+    const completions: Record<string, number> = {};
+    for (const [id, at] of Object.entries(value.completedAt)) {
+      if (isCompletionId(id) && isTimestamp(at) && at > sessionTime(state.readAt, id)) completions[id] = at;
+    }
+    if (Object.keys(completions).length > 0) state.completedAt = capSessionTimes(completions, MAX_COMPLETION_ENTRIES);
   }
   return state;
 }
 
-/** `reads` with at most MAX_READ_AT_ENTRIES entries, the newest kept. */
-function capReadAt(reads: Record<string, number>): Record<string, number> {
-  const entries = Object.entries(reads);
-  if (entries.length <= MAX_READ_AT_ENTRIES) return reads;
+function capSessionTimes(times: Record<string, number>, limit: number): Record<string, number> {
+  const entries = Object.entries(times);
+  if (entries.length <= limit) return times;
   entries.sort((a, b) => b[1] - a[1]);
-  return Object.fromEntries(entries.slice(0, MAX_READ_AT_ENTRIES));
+  return Object.fromEntries(entries.slice(0, limit));
+}
+
+function isCompletionId(id: string): boolean {
+  return id.length <= MAX_COMPLETION_ID_LENGTH && isSessionId(id);
+}
+
+function sessionTime(times: Record<string, number> | undefined, id: string): number {
+  return times && hasOwn(times, id) ? times[id] : -1;
+}
+
+/** Server-side only: a late completion must not resurrect a dot already read. */
+export function applySessionCompletion(state: SessionUiState, id: string, at: number): { state: SessionUiState; changed: boolean } {
+  if (!isCompletionId(id) || !isTimestamp(at) || at <= Math.max(sessionTime(state.readAt, id), sessionTime(state.completedAt, id))) {
+    return { state, changed: false };
+  }
+  const completedAt = capSessionTimes({ ...state.completedAt, [id]: at }, MAX_COMPLETION_ENTRIES);
+  return hasOwn(completedAt, id) ? { state: { ...state, completedAt }, changed: true } : { state, changed: false };
 }
 
 type ParseResult = { ok: true; request: SessionUiStateRequest } | { ok: false; error: string };
@@ -602,7 +629,7 @@ export function applySessionUiStateRequest(
         reads[id] = now;
         changed = true;
       }
-      if (changed) next.readAt = capReadAt(reads);
+      if (changed) next.readAt = capSessionTimes(reads, MAX_READ_AT_ENTRIES);
       break;
     }
   }

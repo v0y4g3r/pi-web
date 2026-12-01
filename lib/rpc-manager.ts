@@ -62,6 +62,7 @@ import {
   sideToolNames,
 } from "./side-session";
 import { SIDE_SESSION_NAME, sideChatNameFrom } from "./session-family";
+import { recordSessionCompletion } from "./session-ui-state";
 import { createSubagentController, getLiveSubagentStatus, hasUnsettledSubagentRun } from "./subagent-runtime";
 import { isBuiltInSubagentsEnabled } from "./subagent-settings";
 import { resolveShellTools } from "./powershell-settings";
@@ -858,6 +859,11 @@ export class AgentSessionWrapper {
     // A subagent of this session is still at work: each report starts a run here, and the run
     // after the last one is the end of the task (#1434).
     if (hasUnsettledSubagentRun(this.sessionId)) return;
+    if (this.inner.sessionManager.isPersisted()) {
+      void recordSessionCompletion(this.sessionId, Date.now()).catch((error: unknown) => {
+        console.error("[pi-web] could not save session completion:", error);
+      });
+    }
     try {
       this.onAgentRunComplete?.(this.sessionId, this.inner.sessionManager.getSessionName());
     } catch (error) {

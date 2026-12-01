@@ -6,6 +6,7 @@ import { writePrivateFileAtomicSync } from "./atomic-file";
 import { serializeByKey } from "./key-serializer";
 import { readRegularFileText } from "./regular-file";
 import {
+  applySessionCompletion,
   applySessionUiStateRequest,
   emptySessionUiState,
   normalizeSessionUiState,
@@ -16,7 +17,7 @@ import {
 import { errorCode } from "./errors";
 import { errorMessage } from "./errors";
 
-// The sidebar's pins, archive, project order, project names and read times
+// The sidebar's pins, archive, project order, project names, reads and unread completions
 // (`lib/session-ui-state-shared.ts` has the rules) in `pi-web-session-state.json`
 // beside pi's own files. It holds what the user chose, so unlike the session
 // index it is never rebuilt: writes are serialized in-process, locked against
@@ -25,7 +26,7 @@ import { errorMessage } from "./errors";
 
 const MAX_BYTES = 4 * 1024 * 1024;
 // `__proto__` is never copied: assigning it would set the object's prototype instead.
-const KNOWN_KEYS = new Set(["version", "revision", "sessions", "projects", "projectOrder", "projectNames", "readAt", "__proto__"]);
+const KNOWN_KEYS = new Set(["version", "revision", "sessions", "projects", "projectOrder", "projectNames", "readAt", "completedAt", "__proto__"]);
 
 // Route handlers are bundled separately and hot reload re-evaluates modules; globalThis keeps one queue per process.
 const QUEUE_KEY: symbol = Symbol.for("pi-web:session-ui-state-write-queue");
@@ -225,6 +226,7 @@ function editState(
         ...(next.projectOrder?.length ? { projectOrder: next.projectOrder } : {}),
         ...(next.projectNames && Object.keys(next.projectNames).length > 0 ? { projectNames: next.projectNames } : {}),
         ...(next.readAt && Object.keys(next.readAt).length > 0 ? { readAt: next.readAt } : {}),
+        ...(next.completedAt && Object.keys(next.completedAt).length > 0 ? { completedAt: next.completedAt } : {}),
         ...extras,
       };
       writePrivateFileAtomicSync(path, JSON.stringify(document, null, 2) + "\n");
@@ -246,23 +248,38 @@ function editState(
   });
 }
 
-export function updateSessionUiState(request: SessionUiStateRequest, path?: string): Promise<SessionUiState> {
-  let target: string;
-  try {
-    target = path ?? getSessionUiStatePath();
-  } catch (error) {
-    return Promise.reject(error);
-  }
-  return editState(target, (state) => applySessionUiStateRequest(state, request, Date.now()));
+export async function updateSessionUiState(request: SessionUiStateRequest, path = getSessionUiStatePath()): Promise<SessionUiState> {
+  // A read waiting for the file lock must not acknowledge a later completion.
+  const receivedAt = Date.now();
+  return editState(path, (state) => {
+    if (request.action !== "read") return applySessionUiStateRequest(state, request, Date.now());
+    const updated = applySessionUiStateRequest(state, request, receivedAt);
+    const completedAt = { ...state.completedAt };
+    for (const id of request.ids) {
+      if (!Object.hasOwn(completedAt, id) || completedAt[id] > receivedAt) continue;
+      delete completedAt[id];
+      updated.changed = true;
+    }
+    // Remove covered completions on the server only. Optimistic reads hide them
+    // via readAt, so a failed request does not look like a new completion again.
+    if (Object.keys(completedAt).length > 0) updated.state.completedAt = completedAt;
+    else delete updated.state.completedAt;
+    return updated;
+  });
 }
 
-/** Removes those sessions' entries and read times; no-op (no write) if none present. */
+/** Persistence is driven by the wrapper, never by a client request. */
+export async function recordSessionCompletion(id: string, at: number, path = getSessionUiStatePath()): Promise<void> {
+  await editState(path, (state) => applySessionCompletion(state, id, at));
+}
+
+/** Removes those sessions' flags, reads and completions; no-op if none present. */
 export async function forgetSessionUiState(ids: Iterable<string>, path?: string): Promise<void> {
   const target = path ?? getSessionUiStatePath();
   const wanted = [...new Set(ids)];
   if (wanted.length === 0) return;
   const hasOwn = (record: object | undefined, id: string) => record !== undefined && Object.prototype.hasOwnProperty.call(record, id);
-  const has = (state: SessionUiState) => wanted.some((id) => hasOwn(state.sessions, id) || hasOwn(state.readAt, id));
+  const has = (state: SessionUiState) => wanted.some((id) => hasOwn(state.sessions, id) || hasOwn(state.readAt, id) || hasOwn(state.completedAt, id));
   // Deleting a session must not lock or create anything when it had no pin, archive or read time.
   // A file that cannot be read throws here: the locked read could not do better.
   if (!has(loadState(target))) return;
@@ -270,13 +287,17 @@ export async function forgetSessionUiState(ids: Iterable<string>, path?: string)
     if (!has(state)) return { state, changed: false };
     const sessions = { ...state.sessions };
     const readAt = { ...state.readAt };
+    const completedAt = { ...state.completedAt };
     for (const id of wanted) {
       delete sessions[id];
       delete readAt[id];
+      delete completedAt[id];
     }
     const next: SessionUiState = { ...state, sessions };
     if (Object.keys(readAt).length > 0) next.readAt = readAt;
     else delete next.readAt;
+    if (Object.keys(completedAt).length > 0) next.completedAt = completedAt;
+    else delete next.completedAt;
     return { state: next, changed: true };
   });
 }

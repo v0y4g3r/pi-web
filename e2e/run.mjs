@@ -15,6 +15,7 @@ import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkComposerFocus } from "./composer-focus.mjs";
 import { checkAgentMemberRename, checkAgentSwitcherKeyboard, checkOpenAgentTabInMain } from "./agent-switcher.mjs";
 import { checkSideChatUnread, seedSideChatUnread } from "./side-chat-unread.mjs";
+import { checkSharedCompletionUnread } from "./session-completion-unread.mjs";
 import { checkSubagentUnread, seedSubagentUnread } from "./subagent-unread.mjs";
 import { checkTouchQuoteSelection } from "./quote-selection.mjs";
 import { checkGitCompare, createGitCompareFixtures } from "./git-compare.mjs";
@@ -676,6 +677,7 @@ try {
   await checkProjectNavigation({ browser, base, artifacts, fixture: projectNavigation, otherSessionId: BRANCH, api, post });
   await checkDirectoryPicker({ browser, base, fixture: directoryPicker });
   await checkMissingCwdFork({ browser, base, artifacts, fixture: missingCwdFork, api, deleteSession });
+  await checkSharedCompletionUnread({ browser, base, agentDir, sessionId: BRANCH, otherId: APPEND });
 } catch (error) {
   console.error(error);
   process.exitCode = 1;

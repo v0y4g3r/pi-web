@@ -100,6 +100,9 @@ Coverage:
   build, leaves no unread dot in the sidebar or Agents. An unread failure
   still shows red beside a running sibling. Opening the parent keeps the dot;
   viewing the failed subagent clears it in both places.
+- A main-session completion appears in a browser opened after it finishes,
+  without using the original browser's storage. A passive open keeps the dot;
+  an attended read clears it in both contexts. Old replies are not marked.
 - A side chat's background reply replaces the spinner with a blue dot in the
   sidebar and in an already open Agents list. Clicking its dot clears it in
   both places and records a shared read without opening the chat. The next

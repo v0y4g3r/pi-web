@@ -1,15 +1,11 @@
-// The sidebar's unread markers (#1559). Each browser sets its own: a session
-// that finishes while this browser shows another one gets a dot here, as
-// before. What is shared is a read: when someone actually looking at a page
-// (`lib/user-attention.ts`) has seen a session, the server stamps `readAt` for
-// it in the ui state, and every browser drops the markers it set before then.
-// A tab merely left open on a session records nothing, so it never clears the
-// dots other devices keep for it (the objection to sharing the set in #1263).
-//
-// Both times use the server's clock. A main-session marker uses the last
-// active poll (`serverNow`); a family member's result uses its recorded completion time.
+// Main-session completions and reads are shared through session UI state.
+// Manual unread marks and family members' results stay in localStorage.
+// Both use the server's clock so a read on one browser clears covered dots
+// everywhere, but a page left unattended does not acknowledge anything.
 // Client-safe.
 
+import { isHiddenRelation } from "./session-family";
+import type { SessionUiState } from "./session-ui-state-shared";
 import type { SessionInfo } from "./types";
 
 export const UNREAD_SESSIONS_STORAGE_KEY = "pi-web:unread-session-ids";
@@ -121,6 +117,25 @@ export function withoutReadMarks<T extends UnreadMarks>(marks: T, readAt: Readon
 /** The ids the rows show as unread. */
 export function unreadIdsOf(marks: UnreadMarks, readAt: Readonly<Record<string, number>> | undefined): Set<string> {
   return new Set(withoutReadMarks(marks, readAt).keys());
+}
+
+/** Shared dots are derived, never copied into the browser's local marks. */
+export function unreadCompletionIds(
+  sessions: readonly SessionInfo[],
+  state: SessionUiState,
+  running: ReadonlySet<string>,
+  awaitingReports: ReadonlySet<string>,
+): Set<string> {
+  const { completedAt, readAt } = state;
+  const ids = new Set<string>();
+  if (!completedAt) return ids;
+  for (const { id, relation } of sessions) {
+    if (!Object.hasOwn(completedAt, id) || isHiddenRelation(relation) || running.has(id) || awaitingReports.has(id)) continue;
+    const at = completedAt[id];
+    if (isMarkRead(at, readAt?.[id]) || isMarkRead(at, state.sessions[id]?.archivedAt)) continue;
+    ids.add(id);
+  }
+  return ids;
 }
 
 export function unreadProblemIdsOf(marks: UnreadMarks, readAt: Readonly<Record<string, number>> | undefined): Set<string> {

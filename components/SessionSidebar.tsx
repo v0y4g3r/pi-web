@@ -100,6 +100,7 @@ import {
   parseUnreadMarks,
   sameMarksOr,
   serializeUnreadMarks,
+  unreadCompletionIds,
   unreadIdsOf,
   unreadMemberResult,
   unreadProblemIdsOf,
@@ -657,11 +658,8 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
   const observedMemberResultsRef = useRef(new Map<string, number>());
   const previousRunningSessionIdsRef = useRef<Set<string>>(new Set());
   const previousActiveSessionIdsRef = useRef<Set<string>>(new Set());
-  // When (this page's clock) the running set was last observed (`latest`),
-  // and the observation before it (`before`). A completion shows in the
-  // latest answer, so `before` is the last time its session was seen running:
-  // its marker is dated then, no later than the run's end, so a read written
-  // at that end covers it, and a read written earlier in the run does not.
+  // The previous running poll bounds when a task could have finished, so
+  // the sidebar's chime can defer to a tab that already played it.
   const runningObservedAtRef = useRef<{ latest: number | null; before: number | null }>({ latest: null, before: null });
   const serverClockRef = useRef<ReturnType<typeof createServerClock> | null>(null);
   serverClockRef.current ??= createServerClock();
@@ -822,14 +820,20 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     noteRevision: noteUiRevision,
   } = useSessionUiState();
 
-  // Reads shared across browsers (#1559, lib/unread-markers.ts): the rows
-  // show this browser's markers that no read covers, and covered ones go.
+  // Main-session completions are shared; manual and family-member marks stay local.
   const readAt = uiState.readAt;
   const unreadMarks = useMemo(
     () => withoutSubagentSuccessMarks(storedUnreadMarks, allSessions),
     [storedUnreadMarks, allSessions],
   );
-  const unreadSessionIds = useMemo(() => unreadIdsOf(unreadMarks, readAt), [unreadMarks, readAt]);
+  const sharedUnread = useMemo(
+    () => unreadCompletionIds(allSessions, uiState, runningSessionIds, subagentsActiveSessionIds),
+    [allSessions, uiState, runningSessionIds, subagentsActiveSessionIds],
+  );
+  const unreadSessionIds = useMemo(
+    () => new Set([...unreadIdsOf(unreadMarks, readAt), ...sharedUnread]),
+    [unreadMarks, readAt, sharedUnread],
+  );
   const unreadProblemIds = useMemo(() => unreadProblemIdsOf(unreadMarks, readAt), [unreadMarks, readAt]);
   useEffect(() => {
     const unread = withoutReadMarks(unreadMarks, readAt);
@@ -840,7 +844,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
 
   // What the read triggers below read when they fire: an input, a poll's
   // answer, a selection; never a closure from an older render.
-  const readContext = { allSessions, readAt, unreadMarks, unreadSessionIds, runningSessionIds, subagentsActiveSessionIds, mainChatVisible, visibleMemberTabId };
+  const readContext = { allSessions, readAt, unreadMarks, unreadSessionIds, sharedUnread, runningSessionIds, subagentsActiveSessionIds, mainChatVisible, visibleMemberTabId };
   const readContextRef = useRef(readContext);
   readContextRef.current = readContext;
 
@@ -867,7 +871,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     const session = context.allSessions.find((item) => item.id === id);
     if (isHiddenRelation(session?.relation)) return;
     if (context.runningSessionIds.has(id) || context.subagentsActiveSessionIds.has(id)) return;
-    if (!isPageAttended()) {
+    if (!context.mainChatVisible || !isPageAttended()) {
       // Opened with nobody at the page (a tab the browser restored): the
       // marker this page held goes, but the read waits for someone to look.
       if (marked) pendingReadIdsRef.current.add(id);
@@ -878,12 +882,23 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     if (needsRead({
       readAt: last,
       modifiedMs: Number.isFinite(modifiedMs) ? modifiedMs : undefined,
-      marked,
+      marked: marked || context.sharedUnread.has(id),
       pending: pendingReadIdsRef.current.has(id),
     })) {
       sendRead([id]);
     }
   }, [sendRead]);
+
+  // Observe the completion itself, not whether readAt hides it. A failed
+  // optimistic read must not re-trigger itself when that same dot reappears.
+  const visibleCompletionAt = mainChatVisible && selectedSessionId
+    && !runningSessionIds.has(selectedSessionId) && !subagentsActiveSessionIds.has(selectedSessionId)
+    ? uiState.completedAt?.[selectedSessionId] : undefined;
+  useEffect(() => {
+    if (selectedSessionId && visibleCompletionAt !== undefined && readContextRef.current.sharedUnread.has(selectedSessionId)) {
+      readIfSeen(selectedSessionId, false);
+    }
+  }, [selectedSessionId, visibleCompletionAt, readIfSeen]);
 
   const readVisibleMembers = useCallback(() => {
     if (!isPageAttended()) return;
@@ -1312,16 +1327,12 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     );
     const newlyRunning = [...runningSessionIds].filter((id) => !previous.has(id));
 
-    if (completedWithNotifications.length > 0 || newlyRunning.length > 0) {
-      // Dated by the last poll that saw them running, on the server's clock.
-      const observedAt = runningObservedAtRef.current.before;
-      const markedAt = serverClockRef.current!.toServer(observedAt ?? undefined);
+    if (newlyRunning.length > 0) {
       setUnreadMarks((prev) => {
         const next = new Map(prev);
         for (const id of runningSessionIds) {
           if (!knownHiddenIds.has(id) && !currentSuppressedCompletionSessionIdsRef.current.has(id)) next.delete(id);
         }
-        completedWithNotifications.forEach((id) => next.set(id, markedAt));
         return next;
       });
     }
@@ -1330,7 +1341,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     // run's end yet, so it is written whatever readAt holds.
     if (selectedSessionId && previousActiveSessionIdsRef.current.has(selectedSessionId) && !active.has(selectedSessionId)
       && !knownHiddenIds.has(selectedSessionId)) {
-      if (isPageAttended()) sendRead([selectedSessionId]);
+      if (readContextRef.current.mainChatVisible && isPageAttended()) sendRead([selectedSessionId]);
       else pendingReadIdsRef.current.add(selectedSessionId);
     }
     const hasUnlistedRunningSession = newlyRunning.some(
