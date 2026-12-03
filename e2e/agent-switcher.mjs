@@ -70,10 +70,20 @@ export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childI
   const focused = page.locator(":focus");
   const root = switcher.getByRole("option", { name: /^Main agent/ });
   const child = switcher.getByRole("option").filter({ hasText: childTitle });
+  const agentsButton = page.getByRole("button", { name: "Agents", exact: true });
   await child.waitFor();
   await root.and(focused).waitFor();
   await switcher.getByRole("button", { name: "New side chat", exact: true }).press("Control+s");
+  await switcher.waitFor({ state: "hidden" });
+  await agentsButton.and(focused).waitFor();
+
+  await page.keyboard.down("Control");
+  await page.keyboard.down("s");
   await root.and(focused).waitFor();
+  await page.keyboard.down("s");
+  await page.keyboard.up("s");
+  await page.keyboard.up("Control");
+  assert.equal(await root.and(focused).isVisible(), true, "holding the shortcut does not close the switcher again");
   await page.keyboard.press("ArrowDown");
   await child.and(focused).waitFor();
   await page.keyboard.press("ArrowUp");
@@ -91,6 +101,12 @@ export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childI
   await panel.getByText("Sample agent answer", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("session"), sessionId);
   assert.equal(await composer.inputValue(), draft);
+
+  await page.keyboard.press("Control+s");
+  await root.and(focused).waitFor();
+  await page.keyboard.press("Control+s");
+  await switcher.waitFor({ state: "hidden" });
+  await activeTab.waitFor();
 
   // Alt+Enter opens rather than toggles the tab; an existing tab stays open.
   await page.keyboard.press("Control+s");
@@ -128,7 +144,7 @@ export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childI
   await switchAwayAndBack(sessionId);
   await composer.waitFor();
   assert.equal(await composer.inputValue(), draft);
-  console.log("PASS: Agents keyboard navigation and sidebar return to the last main-chat member");
+  console.log("PASS: Ctrl+S toggles Agents without closing tabs; keyboard navigation and member restore still work");
 }
 
 export async function checkAgentMemberRename(page, { base, parentId, memberId, memberTitle, touch = false }) {

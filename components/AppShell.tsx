@@ -18,7 +18,7 @@ import { BranchNavigator } from "./BranchNavigator";
 import { SystemPromptPanel } from "./SystemPromptPanel";
 import { ToolDefinitionsPanel } from "./ToolDefinitionsPanel";
 import { AgentMiniStrip } from "./AgentMiniStrip";
-import { AgentSessionPanel, sessionTitle, type AgentSessionPanelControl } from "./AgentSessionPanel";
+import { AgentSessionPanel, sessionTitle } from "./AgentSessionPanel";
 import { DebugPanel, DebugPanelBoundary } from "./DebugPanel";
 import { SessionChatPanel } from "./SessionChatPanel";
 import { TerminalPanel, type TerminalFocusRequest } from "./TerminalPanel";
@@ -226,7 +226,6 @@ export function AppShell() {
   // The Agents button on screen (one of its places at a time): focus goes back to it when the
   // switcher closes on a pick or the strip leaves under the keyboard.
   const agentsButtonRef = useRef<HTMLButtonElement | null>(null);
-  const agentSwitcherRef = useRef<AgentSessionPanelControl>(null);
   const handleToggleAgentStripLock = useCallback(() => {
     const next = !agentStripLocked;
     setAgentStripLocked(next);
@@ -1162,9 +1161,15 @@ export function AppShell() {
         && rightPanelResizer.panelRef.current?.contains(document.activeElement);
       (focusedPanelChat ? panelChatInputRef : chatInputRef).current?.openModelSelector();
     },
-    onOpenAgentSwitcher: (event) => {
-      if (!activeSessionFamily || keepsWorkspaceShortcut(event.target) || document.querySelector('[aria-modal="true"]')) return;
+    onToggleAgentSwitcher: (event) => {
+      const inMenu = event.target instanceof Element && event.target.closest('[role="menu"]');
+      if (!activeSessionFamily || inMenu || keepsWorkspaceShortcut(event.target) || document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
+      if (event.repeat) return;
+      if (activeTopPanel === "agents") {
+        dismissAgentSwitcher();
+        return;
+      }
       // The expanded panel covers the Agents toolbar. Keep its tabs while revealing it.
       setRightPanelExpanded(false);
       if (isMobile) {
@@ -1173,7 +1178,6 @@ export function AppShell() {
         setRightPanelOpen(false);
       }
       setActiveTopPanel("agents");
-      agentSwitcherRef.current?.focusRow();
     },
     onToggleSessionList: (event) => {
       const sidebar = sidebarControlRef.current;
@@ -2956,7 +2960,6 @@ export function AppShell() {
             }}>
               {activeTopPanel === "agents" && activeSessionFamily && selectedSession && (
                 <AgentSessionPanel
-                  controlRef={agentSwitcherRef}
                   rootSession={activeSessionFamily.root}
                   subagents={activeSessionFamily.subagents}
                   selectedSessionId={selectedSession.id}

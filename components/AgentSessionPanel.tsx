@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { busySubagentSubtrees, countRunningSubagents, sideChatTitle } from "@/lib/session-family";
 import { MAX_SESSION_STATS_IDS, type SessionUsageSummary } from "@/lib/session-stats";
@@ -12,12 +12,7 @@ import { DeleteConfirm } from "./SessionTree";
 import { PencilIcon, SessionUnreadDot, TrashIcon } from "./SidebarIcons";
 import { errorMessage } from "@/lib/errors";
 
-export interface AgentSessionPanelControl {
-  focusRow: () => void;
-}
-
 interface Props {
-  controlRef: Ref<AgentSessionPanelControl>;
   rootSession: SessionInfo;
   subagents: SessionInfo[];
   selectedSessionId: string;
@@ -604,19 +599,15 @@ function focusAgentRowOnArrow(event: KeyboardEvent<HTMLDivElement>) {
   rows[next]?.focus();
 }
 
-export function AgentSessionPanel({ controlRef, rootSession, subagents, selectedSessionId, runningSessionIds, unreadSessions, onMarkMemberRead, onSelectSession, onDismiss, openSubagentTabIds, onToggleSubagentTab, onOpenMemberTab, onNewSideChat, onRenameMember, onDeleteMember }: Props) {
+export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, unreadSessions, onMarkMemberRead, onSelectSession, onDismiss, openSubagentTabIds, onToggleSubagentTab, onOpenMemberTab, onNewSideChat, onRenameMember, onDeleteMember }: Props) {
   const { t } = useI18n();
   const panelRef = useRef<HTMLDivElement>(null);
-  const focusRow = useCallback(() => {
+  useLayoutEffect(() => {
     const panel = panelRef.current;
-    const focused = document.activeElement;
-    if (!panel || (focused?.matches(AGENT_OPTION) && panel.contains(focused))) return;
-    const row = panel.querySelector<HTMLButtonElement>(`${AGENT_OPTION}[aria-selected="true"]`)
-      ?? panel.querySelector<HTMLButtonElement>(AGENT_OPTION);
+    const row = panel?.querySelector<HTMLButtonElement>(`${AGENT_OPTION}[aria-selected="true"]`)
+      ?? panel?.querySelector<HTMLButtonElement>(AGENT_OPTION);
     row?.focus();
   }, []);
-  useImperativeHandle(controlRef, () => ({ focusRow }), [focusRow]);
-  useLayoutEffect(focusRow, [focusRow]);
   const [query, setQuery] = useState("");
   const [newSideChatPending, setNewSideChatPending] = useState(false);
   const [newSideChatError, setNewSideChatError] = useState<string | null>(null);

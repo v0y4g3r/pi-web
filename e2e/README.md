@@ -87,9 +87,11 @@ Coverage:
   focus. Up/Down moves focus without navigating; Enter opens the session
   in place, dismisses the mobile drawer and puts the caret in its composer.
   Enter on an already-open session also focuses its composer without sending.
-- Ctrl+S opens Agents from the composer. Arrow keys move between rows, Enter
-  opens the selected session in the main chat like a click, and Alt+Enter opens
-  or focuses its split tab while leaving the main session and draft intact.
+- Ctrl+S opens Agents from the composer and closes it on the next press,
+  returning lost focus to the toolbar without closing tabs. A held chord does
+  not toggle again. Arrow keys move between rows, Enter opens the selected
+  session in the main chat like a click, and Alt+Enter opens or focuses its
+  split tab while leaving the main session and draft intact.
   Ctrl+A still selects the draft text.
 - Cmd+Shift+N opens one empty side chat from the current main session and
   keeps the main draft. Holding the chord or pressing it from search or the
