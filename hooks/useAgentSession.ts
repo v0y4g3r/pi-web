@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo, useReducer } from "react";
 import { stripAnsi } from "@/lib/ansi";
+import type { PromptScrollMode } from "./usePromptScrollMode";
 import type {
   AgentMessage,
   BlockingExtensionUiRequest,
@@ -230,6 +231,7 @@ export interface AgentEndInfo {
 
 export interface UseAgentSessionOptions {
   session: SessionInfo | null;
+  promptScrollMode?: PromptScrollMode;
   sessionRunning?: boolean;
   newSessionCwd: string | null;
   newSessionDraftKey: string | null;
@@ -458,6 +460,7 @@ type SlashCommandsResponse = {
 };
 
 export function useAgentSession(opts: UseAgentSessionOptions) {
+  const promptScrollMode = opts.promptScrollMode ?? "top";
   const {
     session, newSessionCwd, newSessionDraftKey, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, onSideSession,
     modelsRefreshKey, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
@@ -589,7 +592,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const handleAgentEventRef = useRef<((event: AgentEvent) => void) | null>(null);
   const initialScrollDoneRef = useRef(Boolean(opts.deferInitialScroll));
   const lastUserMsgRef = useRef<HTMLDivElement | null>(null);
-  const pendingScrollToUserRef = useRef(false);
+  const pendingSendScrollRef = useRef<PromptScrollMode | null>(null);
   const isNearBottomRef = useRef(true);
   const previousScrollTopRef = useRef(0);
   const liveFollowFrameRef = useRef<number | null>(null);
@@ -709,6 +712,26 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     container.scrollTo({ top: container.scrollHeight, behavior });
     previousScrollTopRef.current = container.scrollTop;
   }, []);
+
+  const scheduleLiveFollow = useCallback(() => {
+    if (liveFollowFrameRef.current !== null) return;
+    const animate = promptScrollMode === "follow" && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const step = () => {
+      liveFollowFrameRef.current = null;
+      const container = scrollContainerRef.current;
+      if (!container || !isNearBottomRef.current) return;
+      const remaining = container.scrollHeight - container.clientHeight - container.scrollTop;
+      if (!animate || remaining <= 24) {
+        scrollToBottom("auto");
+        return;
+      }
+      // Retarget as the reply grows instead of restarting a native smooth scroll on every chunk.
+      container.scrollTo({ top: container.scrollTop + Math.max(24, remaining * 0.16), behavior: "instant" });
+      previousScrollTopRef.current = container.scrollTop;
+      liveFollowFrameRef.current = requestAnimationFrame(step);
+    };
+    liveFollowFrameRef.current = requestAnimationFrame(step);
+  }, [promptScrollMode, scrollToBottom]);
 
   const currentModel = currentModelOverride ?? liveModel ?? data?.context.model ?? pendingModel ?? null;
   const displayModel = isNew
@@ -2103,15 +2126,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             }
           }
         }
-        // Live-follow the streaming output only when the user is already near
-        // the bottom of the message list. If they scrolled up, leave them there.
-        if (!pendingScrollToUserRef.current && isNearBottomRef.current && liveFollowFrameRef.current === null) {
-          // Defer the scroll so React has time to update the DOM with the new
-          // streaming content; otherwise scrollIntoView may target stale layout.
-          liveFollowFrameRef.current = requestAnimationFrame(() => {
-            liveFollowFrameRef.current = null;
-            if (isNearBottomRef.current) scrollToBottom("auto");
-          });
+        // In follow mode the empty assistant start event must not move the view.
+        if (!pendingSendScrollRef.current && isNearBottomRef.current
+          && (promptScrollMode === "top" || streamingStore.getState().streamingMessage?.content.length)) {
+          scheduleLiveFollow();
         }
         break;
       }
@@ -2323,7 +2341,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setExtensionDialogs((queue) => removeExtensionUiRequest(queue, event.id as string));
         break;
     }
-  }, [addNotice, applyLiveUsage, opts.chatInputRef, cancelEventStreamGrace, dispatch, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, refreshContextUsage, scheduleEventStreamClose, scrollToBottom, settleUiStage, syncLiveModel]);
+  }, [addNotice, applyLiveUsage, opts.chatInputRef, cancelEventStreamGrace, dispatch, handleExtensionUiRequest, loadSession, markPromptLanded, notifyPromptStage, onAgentEnd, onSessionEnded, onToolEnd, refreshContextUsage, scheduleEventStreamClose, scheduleLiveFollow, settleUiStage, syncLiveModel, promptScrollMode, streamingStore]);
   handleAgentEventRef.current = handleAgentEvent;
 
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {
@@ -2387,8 +2405,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setAgentRunning(true);
     setAgentPhase(isSlashCommandPrompt ? { kind: "running_command" } : { kind: "waiting_model" });
     dispatch({ type: "start" });
-    pendingScrollToUserRef.current = true;
-    setPromptAnchorActive(true);
+    pendingSendScrollRef.current = promptScrollMode;
+    setPromptAnchorActive(promptScrollMode === "top");
+    if (promptScrollMode === "follow") isNearBottomRef.current = true;
 
     // A queued prompt (parked behind compaction, or queued into a run) is not a
     // sent message yet: the queue rows show it, and the transcript shows it when
@@ -2500,7 +2519,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setAgentPhase(null);
       dispatch({ type: "end" });
     }
-  }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate]);
+  }, [isNew, newSessionCwd, newSessionModel, session, ensureNewSession, ensureEventsConnected, promoteNewSession, waitForPromptSettlement, addNotice, releaseUnconfirmedSend, cancelEventStreamGrace, closeEvents, composerDraftKey, dispatch, reconcileAgentState, restoreSubmission, editEntryId, setEdit, translate, promptScrollMode]);
 
   const executeBash = useCallback(async (command: string, excludeFromContext: boolean) => {
     if (bashRunningRef.current) return;
@@ -3286,7 +3305,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       liveFollowFrameRef.current = null;
     }
     initialScrollDoneRef.current = true;
-    pendingScrollToUserRef.current = false;
+    pendingSendScrollRef.current = null;
     isNearBottomRef.current = false;
     setPromptAnchorActive(false);
     container.scrollTo({
@@ -3613,18 +3632,21 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
 
   useLayoutEffect(() => {
     if (messages.length > 0) {
-      if (pendingScrollToUserRef.current) {
-        pendingScrollToUserRef.current = false;
+      const sendScroll = pendingSendScrollRef.current;
+      if (sendScroll) {
+        pendingSendScrollRef.current = null;
         initialScrollDoneRef.current = true;
-        scrollUserMsgToTop();
+        if (sendScroll === "top") scrollUserMsgToTop();
+        else scrollToBottom("auto");
       } else if (!initialScrollDoneRef.current) {
         initialScrollDoneRef.current = true;
         scrollToBottom("instant");
       } else if (!agentRunningRef.current && isNearBottomRef.current) {
-        scrollToBottom("auto");
+        if (promptScrollMode === "follow") scheduleLiveFollow();
+        else scrollToBottom("auto");
       }
     }
-  }, [messages.length, agentRunning, scrollToBottom, scrollUserMsgToTop]);
+  }, [messages.length, agentRunning, promptScrollMode, scheduleLiveFollow, scrollToBottom, scrollUserMsgToTop]);
 
   // Load the model list with bounded retries; loadModels exposes each failure.
   useEffect(() => {
@@ -3730,7 +3752,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     showScrollToBottom,
     // Refs
     sessionIdRef, scrollContainerRef,
-    lastUserMsgRef, pendingScrollToUserRef, initialScrollDoneRef,
+    lastUserMsgRef, initialScrollDoneRef,
     // Actions
     handleSend, handleAbort, startSideChat, handleFork, forkIntoCwd, handleNavigate, handleModelChange,
     handleCompact, handleSteer, handleFollowUp, handlePromptWithStreamingBehavior, handleAbortCompaction,

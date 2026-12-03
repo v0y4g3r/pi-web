@@ -50,6 +50,7 @@ export const enLocale: LocalePlugin = {
     "settings.themeZenburn": "Zenburn",
     "settings.themeSystem": "System",
     "settings.thinkingExpandedDefault": "Expand thinking blocks by default",
+    "settings.scrollPromptToTop": "Scroll sent messages to the top",
     "settings.chat": "Chat",
     "settings.enterSendMode": "Send key",
     "settings.enterSendModeEnter": "Enter",

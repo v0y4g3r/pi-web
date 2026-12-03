@@ -15,6 +15,7 @@ import {
   useChatAppearance,
 } from "@/hooks/useChatAppearance";
 import { useEnterSendMode, setEnterSendMode } from "@/hooks/useEnterSendMode";
+import { usePromptScrollMode, setPromptScrollMode } from "@/hooks/usePromptScrollMode";
 import { useFilesPlacement, setFilesPlacement } from "@/hooks/useFilesPlacement";
 import { sendAgentCommand } from "@/lib/agent-client";
 import { clearStoredDrafts } from "@/lib/draft-store";
@@ -99,6 +100,7 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
   const { preference, setThemePreference } = useTheme();
   const { width: chatContentWidth, setWidth: setChatContentWidth, fontSize, setFontSize } = useChatAppearance();
   const enterSendMode = useEnterSendMode();
+  const promptScrollMode = usePromptScrollMode();
   const filesPlacement = useFilesPlacement();
   const [shellSettings, setShellSettings] = useState<ToolSettingsResponse | null>(null);
   const [shellSaving, setShellSaving] = useState(false);
@@ -412,6 +414,14 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
               checked={quoteSelectionEnabled}
               label={t("settings.quoteSelection")}
               onChange={onQuoteSelectionChange}
+            />
+          </div>
+          <div className="settings-chat-option settings-chat-switch-option">
+            <span>{t("settings.scrollPromptToTop")}</span>
+            <ConfigSwitch
+              checked={promptScrollMode === "top"}
+              label={t("settings.scrollPromptToTop")}
+              onChange={(enabled) => setPromptScrollMode(enabled ? "top" : "follow")}
             />
           </div>
           <div className="settings-chat-option settings-chat-switch-option" role="radiogroup" aria-label={t("settings.enterSendMode")}>
