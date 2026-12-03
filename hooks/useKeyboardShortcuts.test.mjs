@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handleGlobalEscape, isAgentSwitcherShortcut, isModelSelectorShortcut, isNewSessionShortcut, isQuoteSelectionShortcut, isRightPanelShortcut, isSessionListShortcut, isTerminalShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
+import { handleGlobalEscape, isAgentSwitcherShortcut, isModelSelectorShortcut, isNewSessionShortcut, isNewSideChatShortcut, isQuoteSelectionShortcut, isRightPanelShortcut, isSessionListShortcut, isTerminalShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
 
 function keydown(key, { tagName = "BUTTON", defaultPrevented = false } = {}) {
   return {
@@ -90,6 +90,18 @@ test("a KeyboardEvent without a code still matches by key", () => {
   assert.equal(isNewSessionShortcut({ key: "Dead", code: null, ctrlKey: true, altKey: true }), false);
   assert.equal(shortcut({ key: "n", code: "" }), true);
   assert.equal(shortcut({ key: "Dead", code: "" }), false);
+});
+
+test("only Cmd+Shift+N outside IME composition opens a side chat", () => {
+  const event = { key: "N", metaKey: true, shiftKey: true, ctrlKey: false, altKey: false };
+  assert.equal(isNewSideChatShortcut(event), true);
+  assert.equal(isNewSideChatShortcut({ ...event, key: "n" }), true);
+  for (const overrides of [
+    { metaKey: false }, { shiftKey: false }, { ctrlKey: true, metaKey: false },
+    { ctrlKey: true }, { altKey: true }, { isComposing: true }, { keyCode: 229 }, { key: "m" },
+  ]) {
+    assert.equal(isNewSideChatShortcut({ ...event, ...overrides }), false, JSON.stringify(overrides));
+  }
 });
 
 function modelShortcut({ key = "l", ctrlKey = true, altKey = false, metaKey = false, shiftKey = false, isComposing = false } = {}) {

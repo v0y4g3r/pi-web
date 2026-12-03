@@ -2,6 +2,54 @@ import assert from "node:assert/strict";
 import { basename } from "node:path";
 import { showSidebarFiles } from "./sidebar.mjs";
 
+export async function checkNewSideChatShortcut(page, { base, sessionId }) {
+  await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
+  const mainComposer = page.locator("textarea.chat-input-textarea").first();
+  const panel = page.locator("#file-panel");
+  const sideComposer = panel.locator("textarea.chat-input-textarea");
+  const draft = "Unsent parent draft";
+  let forks = 0;
+  const isFork = (request) => request.method() === "POST" && /^\/api\/sessions\/[^/]+\/fork$/.test(new URL(request.url()).pathname);
+  const trackFork = (request) => { if (isFork(request)) forks += 1; };
+  page.on("request", trackFork);
+  let sideId;
+  try {
+    const searchButton = page.getByRole("button", { name: "Search conversations", exact: true });
+    await searchButton.click();
+    await page.getByRole("searchbox", { name: /Search all conversations/ }).press("Meta+Shift+n");
+    await searchButton.click();
+
+    await mainComposer.fill(draft);
+    const fork = page.waitForResponse((response) => isFork(response.request()));
+    await page.keyboard.down("Meta");
+    await page.keyboard.down("Shift");
+    await page.keyboard.down("KeyN");
+    await page.keyboard.down("KeyN"); // A held key emits another keydown.
+    await page.keyboard.up("KeyN");
+    await page.keyboard.up("Shift");
+    await page.keyboard.up("Meta");
+    const response = await fork;
+    assert.ok(response.ok());
+    const { session } = await response.json();
+    sideId = session.id;
+    assert.equal(session.relation.kind, "side");
+    assert.equal(session.relation.parentSessionId, sessionId);
+
+    await panel.getByRole("tab", { name: "Side chat", selected: true }).waitFor();
+    await panel.getByText("Active branch answer", { exact: true }).waitFor();
+    assert.equal(await sideComposer.inputValue(), "");
+    assert.equal(await mainComposer.inputValue(), draft);
+    assert.equal(new URL(page.url()).searchParams.get("session"), sessionId);
+    await sideComposer.press("Meta+Shift+n");
+    assert.equal(forks, 1, "holding the keys, search, and a focused side chat must not create another fork");
+  } finally {
+    page.off("request", trackFork);
+    await mainComposer.fill("");
+    if (sideId) await page.request.delete(`${base}/api/sessions/${encodeURIComponent(sideId)}`);
+  }
+  console.log("PASS: Cmd+Shift+N opens one empty side chat and keeps the main draft");
+}
+
 export async function checkAgentSwitcherKeyboard(page, { base, sessionId, childId, childTitle, otherSessionId }) {
   await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
   const switcher = page.getByRole("listbox", { name: "Agents", exact: true });

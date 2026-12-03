@@ -89,6 +89,18 @@ export function isTerminalShortcut(event: PanelShortcutEvent): boolean {
   return isPanelShortcut(event, { key: "`" });
 }
 
+export function isNewSideChatShortcut(event: PanelShortcutEvent): boolean {
+  return event.metaKey === true && event.shiftKey === true && !event.ctrlKey && !event.altKey
+    && !event.isComposing && event.keyCode !== 229 && event.key.toLowerCase() === "n";
+}
+
+export function keepsWorkspaceShortcut(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest('[role="dialog"], .xterm')) return true;
+  if (target.matches("textarea.chat-input-textarea")) return false;
+  return target.isContentEditable || target.matches("input, textarea, select");
+}
+
 /**
  * Whether a keydown is the Ctrl+Alt+N "new session" shortcut.
  *

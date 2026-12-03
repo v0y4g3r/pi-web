@@ -91,6 +91,9 @@ Coverage:
   opens the selected session in the main chat like a click, and Alt+Enter opens
   or focuses its split tab while leaving the main session and draft intact.
   Ctrl+A still selects the draft text.
+- Cmd+Shift+N opens one empty side chat from the current main session and
+  keeps the main draft. Holding the chord or pressing it from search or the
+  side composer does not create another chat.
 - A row's Rename action persists the side chat or subagent's title without
   navigating. Escape cancels, failed saves keep the typed name, and an open
   tab changes its label without losing the draft. The wider list stays within

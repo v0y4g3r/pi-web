@@ -1,5 +1,5 @@
 "use client";
-import { registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
+import { isNewSideChatShortcut, keepsWorkspaceShortcut, registerAbortHandler } from "@/hooks/useKeyboardShortcuts";
 import { isHiddenRelation, SIDE_BOUNDARY_MESSAGE_TYPE } from "@/lib/session-family";
 import Image from "next/image";
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -368,18 +368,32 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
     else setForkPickerOpen(false);
   }, [forkIntoCwd]);
 
-  // The composer's Side chat button: its draft goes back on a refusal, as a failed send's does.
-  const askInSideChat = useCallback(async (message: string) => {
+  // The composer's Side chat button restores its draft on refusal; the shortcut never takes it.
+  const openSideChat = useCallback(async (prompt: string | null) => {
     let refusal: string | null;
     try {
-      refusal = await startSideChat(message);
+      refusal = await startSideChat(prompt);
     } catch (error) {
       refusal = errorMessage(error);
     }
     if (!refusal) return;
-    chatInputRef?.current?.restoreSubmission(message);
+    if (prompt !== null) chatInputRef?.current?.restoreSubmission(prompt);
     addNotice({ type: "error", message: refusal });
   }, [addNotice, chatInputRef, startSideChat]);
+
+  useEffect(() => {
+    if (!onSideSession || !session || isHiddenRelation(session.relation) || loading || extensionDialog || extensionCustomUi) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !isNewSideChatShortcut(event) || keepsWorkspaceShortcut(event.target)) return;
+      // Focus in the right panel may belong to a child chat, not this parent.
+      if (event.target instanceof Element && event.target.closest('#file-panel, [role="menu"], [role="listbox"]')) return;
+      if (document.querySelector('[aria-modal="true"]') || scrollContainerRef.current?.closest("[inert]")) return;
+      event.preventDefault();
+      if (!event.repeat) void openSideChat(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [extensionCustomUi, extensionDialog, loading, onSideSession, openSideChat, scrollContainerRef, session]);
 
   const initialPromptSentRef = useRef(false);
   useEffect(() => {
@@ -902,7 +916,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       ref={chatInputRef}
       onSend={handleSend}
       onAbort={handleAbort}
-      onSideChat={onSideSession && !isHiddenRelation(session?.relation) ? askInSideChat : undefined}
+      onSideChat={onSideSession && !isHiddenRelation(session?.relation) ? openSideChat : undefined}
       onSteer={agentRunning ? handleSteer : undefined}
       onFollowUp={agentRunning ? handleFollowUp : undefined}
       onPromptWithStreamingBehavior={agentRunning ? handlePromptWithStreamingBehavior : undefined}

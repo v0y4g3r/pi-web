@@ -13,7 +13,7 @@ import { checkFilePanel, checkLargeHtmlStorage, checkLinkedSourceLines, filePane
 import { checkExtensionDialogSizing, checkExtensionDialogs, extensionSource } from "./extension-dialog.mjs";
 import { checkChatAppearance } from "./chat-appearance.mjs";
 import { checkComposerFocus } from "./composer-focus.mjs";
-import { checkAgentMemberRename, checkAgentSwitcherKeyboard, checkOpenAgentTabInMain } from "./agent-switcher.mjs";
+import { checkAgentMemberRename, checkAgentSwitcherKeyboard, checkNewSideChatShortcut, checkOpenAgentTabInMain } from "./agent-switcher.mjs";
 import { checkSideChatUnread, seedSideChatUnread } from "./side-chat-unread.mjs";
 import { checkSharedCompletionUnread } from "./session-completion-unread.mjs";
 import { checkSubagentUnread, seedSubagentUnread } from "./subagent-unread.mjs";
@@ -351,6 +351,7 @@ try {
   await checkQuoteShortcut(page, { base, sessionId: BRANCH });
   await checkGitCompare(page, { base, fixture: gitCompare });
   await checkFocusedModelShortcut(page, { base, sessionId: BRANCH });
+  await checkNewSideChatShortcut(page, { base, sessionId: BRANCH });
   await checkAgentSwitcherKeyboard(page, { base, sessionId: BRANCH, childId: KEYBOARD_AGENT, childTitle: KEYBOARD_AGENT_TITLE, otherSessionId: APPEND });
   await checkOpenAgentTabInMain(page, {
     base, parentId: BRANCH, memberId: KEYBOARD_AGENT,

@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect, useLayoutEffect, useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
+import { keepsWorkspaceShortcut, useGlobalKeyboardShortcuts } from "@/hooks/useKeyboardShortcuts";
 import { OpenSessionContext } from "./open-session-context";
 import { SessionSidebar, type SelectSessionOptions, type SessionSidebarControl } from "./SessionSidebar";
 import { ChatWindow } from "./ChatWindow";
@@ -118,13 +118,6 @@ function lastAgentTabId(tabs: readonly { sessionId: string }[]): string | null {
 
 function selectedRightPanelTab(panel: HTMLElement | null): HTMLElement | null {
   return panel?.querySelector<HTMLElement>('[role="tablist"] > [role="tab"][aria-selected="true"]') ?? null;
-}
-
-function keepsWorkspaceShortcut(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.closest('[role="dialog"], .xterm')) return true;
-  if (target.matches("textarea.chat-input-textarea")) return false;
-  return target.isContentEditable || target.matches("input, textarea, select");
 }
 
 export function AppShell() {
