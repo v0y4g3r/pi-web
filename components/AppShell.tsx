@@ -116,6 +116,10 @@ function lastAgentTabId(tabs: readonly { sessionId: string }[]): string | null {
   return last ? `agent:${last.sessionId}` : null;
 }
 
+function selectedRightPanelTab(panel: HTMLElement | null): HTMLElement | null {
+  return panel?.querySelector<HTMLElement>('[role="tablist"] > [role="tab"][aria-selected="true"]') ?? null;
+}
+
 function keepsWorkspaceShortcut(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   if (target.closest('[role="dialog"], .xterm')) return true;
@@ -291,6 +295,7 @@ export function AppShell() {
   const sidebarToggleLabel = translate(sidebarOpen ? "sidebar.hide" : "sidebar.show");
   const [rightPanelOpen, setRightPanelOpen] = useState(false);
   const rightPanelToggleRef = useRef<HTMLButtonElement>(null);
+  const rightPanelHideRef = useRef<HTMLButtonElement>(null);
   const [rightPanelExpanded, setRightPanelExpanded] = useState(false);
   const rightPanelFullWidth = rightPanelOpen && rightPanelExpanded && !isMobile;
   useEffect(() => {
@@ -1196,6 +1201,22 @@ export function AppShell() {
       setSidebarVisible(true);
       sidebar.focusSessionList();
     },
+    onToggleRightPanel: (event) => {
+      const inMenu = event.target instanceof Element && event.target.closest('[role="menu"]');
+      if (inMenu || keepsWorkspaceShortcut(event.target) || document.querySelector('[aria-modal="true"]')) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      const panel = rightPanelResizer.panelRef.current;
+      const focused = document.activeElement;
+      const panelHasFocus = rightPanelOpen && panel?.contains(focused);
+      if (rightPanelOpen && !panelHasFocus) {
+        (selectedRightPanelTab(panel) ?? rightPanelHideRef.current)?.focus();
+        return;
+      }
+      if (panelHasFocus && focused instanceof HTMLElement) focused.blur();
+      handleRightPanelToggle();
+      if (panelHasFocus) requestAnimationFrame(() => focusIfLost(document, rightPanelToggleRef.current));
+    },
     onToggleTerminal: (event) => {
       const target = event.target;
       const terminalInput = target instanceof HTMLElement && target.closest("#file-panel .terminal-xterm") ? target : null;
@@ -1589,9 +1610,7 @@ export function AppShell() {
     setActiveTopPanel(null);
     setRightPanelExpanded(false);
     showAgentMemberTab(session);
-    requestAnimationFrame(() => focusIfLost(document,
-      rightPanelResizer.panelRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ?? null,
-    ));
+    requestAnimationFrame(() => focusIfLost(document, selectedRightPanelTab(rightPanelResizer.panelRef.current)));
   };
 
   // A side chat's tab belongs to its parent's panel: opened here while the main
@@ -2587,7 +2606,8 @@ export function AppShell() {
         aria-controls="file-panel"
         aria-expanded={rightPanelOpen}
         aria-hidden={covered ? true : undefined}
-        title={rightPanelOpen ? translate("files.hidePanel") : translate("files.showPanel")}
+        aria-keyshortcuts="Control+Shift+B"
+        title={`${translate(rightPanelOpen ? "files.hidePanel" : "files.showPanel")} (Ctrl+Shift+B)`}
         aria-label={rightPanelOpen ? translate("files.hidePanel") : translate("files.showPanel")}
         data-mobile-toolbar-file={mobile ? "true" : undefined}
         style={{
@@ -3365,10 +3385,13 @@ export function AppShell() {
           </button>
           <button
             type="button"
+            ref={rightPanelHideRef}
+            className="file-panel-hide-button"
             onClick={() => setRightPanelOpen(false)}
             aria-controls="file-panel"
             aria-expanded={rightPanelOpen}
-            title={translate("files.hidePanel")}
+            aria-keyshortcuts="Control+Shift+B"
+            title={`${translate("files.hidePanel")} (Ctrl+Shift+B)`}
             aria-label={translate("files.hidePanel")}
             style={{
               display: "flex", alignItems: "center", justifyContent: "center",

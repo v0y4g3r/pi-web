@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handleGlobalEscape, isAgentSwitcherShortcut, isModelSelectorShortcut, isNewSessionShortcut, isSessionListShortcut, isTerminalShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
+import { handleGlobalEscape, isAgentSwitcherShortcut, isModelSelectorShortcut, isNewSessionShortcut, isRightPanelShortcut, isSessionListShortcut, isTerminalShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
 
 function keydown(key, { tagName = "BUTTON", defaultPrevented = false } = {}) {
   return {
@@ -115,17 +115,18 @@ test("Cmd, Alt, Shift and a composing IME keep Ctrl+L for themselves", () => {
   assert.equal(modelShortcut({ key: "m" }), false);
 });
 
-for (const [key, panel, matches] of [
+for (const [key, panel, matches, shiftKey = false] of [
   ["s", "Agents", isAgentSwitcherShortcut],
   ["b", "Sessions", isSessionListShortcut],
+  ["b", "right panel", isRightPanelShortcut, true],
   ["`", "terminal", isTerminalShortcut],
 ]) {
-  test(`the ${panel} shortcut accepts only Ctrl+${key.toUpperCase()} outside IME composition`, () => {
-    const event = { key, ctrlKey: true };
+  test(`the ${panel} shortcut accepts only Ctrl+${shiftKey ? "Shift+" : ""}${key.toUpperCase()} outside IME composition`, () => {
+    const event = { key, ctrlKey: true, shiftKey };
     assert.equal(matches(event), true);
     if (key !== key.toUpperCase()) assert.equal(matches({ ...event, key: key.toUpperCase() }), true);
     for (const overrides of [
-      { ctrlKey: false }, { ctrlKey: false, metaKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true },
+      { ctrlKey: false }, { ctrlKey: false, metaKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: !shiftKey },
       { isComposing: true }, { keyCode: 229 }, { key: "a" }, { key: key === "s" ? "b" : "s" }, { key: "~" },
     ]) {
       assert.equal(matches({ ...event, ...overrides }), false, JSON.stringify(overrides));

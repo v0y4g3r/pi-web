@@ -891,6 +891,11 @@ html[data-keyboard-open] .terminal-extra-keys {
 .tabbar-scroll::-webkit-scrollbar {
   display: none;
 }
+/* Modified shortcuts may focus a tab without switching to :focus-visible. */
+.tabbar-scroll > [role="tab"]:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 
 /* The terminal picks its surface apart from the app theme, so --text-dim
    could disappear against it. */
@@ -2962,7 +2967,8 @@ span.token.table {
   cursor: default;
 }
 .file-panel-open-main-button:focus-visible,
-.file-panel-expand-button:focus-visible {
+.file-panel-expand-button:focus-visible,
+.file-panel-hide-button:focus {
   outline: 2px solid var(--accent);
   outline-offset: -3px;
 }

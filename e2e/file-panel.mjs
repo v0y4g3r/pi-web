@@ -142,8 +142,24 @@ export async function checkFilePanel(page, filePath) {
     assert.equal(await width(), originalWidth);
     assert.equal(await frame.evaluate(() => window.previewInstance), instance);
   }
-  await panel.getByRole("button", { name: "Hide file panel", exact: true }).click();
-  console.log(`PASS: file panel width and preview state at ${page.viewportSize().width}px`);
+  const shortcut = "Control+Shift+b";
+  const hide = panel.getByRole("button", { name: "Hide file panel", exact: true, expanded: true });
+  const show = page.getByRole("button", { name: "Show file panel", exact: true });
+  const focusedTab = panel.getByRole("tab", { selected: true }).and(page.locator(":focus"));
+  await hide.click();
+  await show.press(shortcut);
+  await hide.waitFor();
+  assert.equal(await panel.locator(":focus").count(), 0, "opening alone does not move focus into the right panel");
+  await page.keyboard.press(shortcut);
+  await focusedTab.waitFor();
+  assert.notEqual(await focusedTab.evaluate((tab) => getComputedStyle(tab).outlineStyle), "none", "the focus move is visible");
+  await page.keyboard.press(shortcut);
+  await show.and(page.locator(":focus")).waitFor();
+  await page.keyboard.press(shortcut);
+  await hide.waitFor();
+  assert.equal(await frame.locator("#notes").inputValue(), "Keep this note", "the shortcut keeps the preview tab open");
+  await hide.click();
+  console.log(`PASS: file panel width, keyboard toggle and preview state at ${page.viewportSize().width}px`);
 }
 
 export async function checkLargeHtmlStorage(page, filePath) {
