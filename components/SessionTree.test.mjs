@@ -202,7 +202,7 @@ test("a group's ⋯ shows its open menu; its + starts a session at once", () => 
 test("an idle session row shows its short time, branch and both actions", () => {
   const root = session("idle", { isWorktree: true, branch: "feat/rows" });
   const html = rowMarkup(render({ rows: [sessionRow(root)] }), "session:group:idle");
-  assert.match(html, /^<div class="session-tree-row session-tree-session" style="top:0;height:28px" data-row-key="session:group:idle" draggable="true">/);
+  assert.match(html, /^<div class="session-tree-row session-tree-session" style="top:0;height:28px[^"]*" data-row-key="session:group:idle" draggable="true">/);
   // Nothing before the title: it gets the room; the time sits at the right.
   // A saved session's title is a real link to it (middle-click, Ctrl/Cmd-click).
   // The branch keeps the upstream icon and type; the tooltip keeps the ⑂ glyph.
@@ -211,6 +211,27 @@ test("an idle session row shows its short time, branch and both actions", () => 
   assert.match(html, /class="session-tree-action session-tree-quick-action" aria-label="Archive" title="Archive"/);
   assert.match(html, /class="session-tree-action session-tree-more-action" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded="false"/);
   assert.doesNotMatch(html, /aria-current/);
+});
+
+test("row accent fades from the family's last activity and does not stack with selection", (t) => {
+  t.mock.method(Date, "now", () => NOW);
+  const root = session("freshness", { modified: new Date(NOW - 2 * 1440 * MINUTE).toISOString() });
+  const cases = [
+    [60, "14%"], [61, "12%"],
+    [4 * 60, "12%"], [4 * 60 + 1, "10%"],
+    [12 * 60, "10%"], [12 * 60 + 1, "8%"],
+    [24 * 60, "8%"], [24 * 60 + 1, "4%"],
+    [48 * 60, "4%"], [48 * 60 + 1, undefined],
+    [NaN, undefined],
+  ];
+  for (const [ageMinutes, expected] of cases) {
+    const row = sessionRow(root);
+    row.family.latestModified = Number.isNaN(ageMinutes) ? "unknown" : new Date(NOW - ageMinutes * MINUTE).toISOString();
+    const tint = rowMarkup(render({ rows: [row] }), row.key).match(/--session-row-accent:([^";]+)/)?.[1];
+    assert.equal(tint, expected, `age ${ageMinutes} minutes`);
+  }
+  const selected = sessionRow(session("selected-tint"), { status: { selected: true } });
+  assert.doesNotMatch(rowMarkup(render({ rows: [selected] }), selected.key), /--session-row-accent/);
 });
 
 test("a branch chip needs a linked worktree", () => {
@@ -370,7 +391,7 @@ test("the phone layout uses tall rows, keeps ⋯ and drops the archive quick but
   assert.match(html, /^<div class="session-tree is-mobile">/);
   assert.match(rowMarkup(html, "group:/work/app"), /style="top:0;height:44px"/);
   const row = rowMarkup(html, "session:group:m");
-  assert.match(row, /style="top:44px;height:44px"/);
+  assert.match(row, /style="top:44px;height:44px(?:;|")/);
   assert.match(row, /aria-label="More actions"/);
   assert.doesNotMatch(row, /aria-label="Archive"/);
 });

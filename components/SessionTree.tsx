@@ -534,6 +534,15 @@ function rowStyle(top: number, height: number) {
   return { top, height };
 }
 
+function rowAccentPercent(latestModified: string, now: number): number {
+  const ageHours = (now - Date.parse(latestModified)) / 3_600_000;
+  if (!Number.isFinite(ageHours) || ageHours > 48) return 0;
+  if (ageHours <= 1) return 14;
+  if (ageHours <= 4) return 12;
+  if (ageHours <= 12) return 10;
+  return ageHours <= 24 ? 8 : 4;
+}
+
 /** A session row dragged into the composer quotes that session (#1716). The row
  *  writes it under our own type, so the drop tells it apart from a file, and a
  *  link dragged in from another app never looks like one. */
@@ -708,10 +717,15 @@ const SessionRowView = memo(function SessionRowView({
     handlers.current.onSelectFamily(family, event.detail === 0 ? event.currentTarget : undefined);
   };
 
+  const accentPercent = status.selected ? 0 : rowAccentPercent(family.latestModified, now);
+  const style = {
+    ...rowStyle(top, height),
+    "--session-row-accent": accentPercent > 0 ? `${accentPercent}%` : undefined,
+  };
   return (
     <div
       className={className}
-      style={rowStyle(top, height)}
+      style={style}
       data-row-key={row.key}
       draggable={!status.transient}
       onDragStart={(event) => startSessionDrag(event, root)}
