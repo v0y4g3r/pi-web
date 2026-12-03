@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { buildQuotedSelection } from "@/lib/quoted-selection";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
+import { isQuoteSelectionShortcut } from "@/hooks/useKeyboardShortcuts";
 import { ChatInput, type ChatInputHandle } from "./ChatInput";
 import { errorMessage } from "@/lib/errors";
 
@@ -182,15 +183,32 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
     };
   }, [quotedSelection, quoteInputOpen, quoteSubmitting, closeQuotedSelection]);
 
-  const quoteSelectionHere = useCallback(() => {
-    if (!quotedSelection) return;
-    chatInputRef?.current?.insertQuote(buildQuotedSelection(quotedSelection.text));
+  const quoteSelectionHere = useCallback((text: string) => {
+    chatInputRef?.current?.insertQuote(buildQuotedSelection(text));
     // No `removeAllRanges()` here: inserting focuses the composer, and that
     // focus already collapses the page's selection. Calling it afterwards also
     // clears the composer's own selection and drops its caret to offset 0
     // (#1319), so the quote would be typed in front of instead of after.
     closeQuotedSelection();
-  }, [chatInputRef, quotedSelection, closeQuotedSelection]);
+  }, [chatInputRef, closeQuotedSelection]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || !isQuoteSelectionShortcut(event) || quoteInputOpen || !chatInputRef?.current) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && (target.isContentEditable || target.closest('input, textarea, select, [role="menu"], [role="dialog"], .xterm'))) return;
+      if (document.querySelector('[aria-modal="true"]')) return;
+      const root = rootRef.current;
+      if (!root || root.closest('[inert], .right-panel-closed')) return;
+      // Keyboard selection need not produce pointerup, and the floating toolbar can be stale.
+      const selection = readQuotedSelection(root);
+      if (!selection) return;
+      event.preventDefault();
+      if (!event.repeat) quoteSelectionHere(selection.text);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [chatInputRef, quoteInputOpen, quoteSelectionHere, rootRef]);
 
   const askSelectionInSideChat = useCallback(async (prompt: string) => {
     if (!startSideChat || quoteSubmitting || !prompt.trim() || !quotedSelection) return;
@@ -274,10 +292,11 @@ export function QuoteSelectionPopover({ rootRef, chatInputRef, startSideChat }: 
       <button
         type="button"
         className="file-viewer-icon-button"
-        title={t("chat.quoteSelection")}
+        title={`${t("chat.quoteSelection")} (Ctrl+Q)`}
         aria-label={t("chat.quoteSelection")}
+        aria-keyshortcuts="Control+Q"
         onPointerDown={(event) => event.preventDefault()}
-        onClick={quoteSelectionHere}
+        onClick={() => quoteSelectionHere(quotedSelection.text)}
         style={{ width: "auto", height: 35, flex: "0 0 auto", gap: 5, padding: "0 10px", border: "none", fontSize: 12, fontWeight: 500 }}
       >
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

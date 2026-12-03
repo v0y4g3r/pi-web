@@ -81,6 +81,10 @@ export function isRightPanelShortcut(event: PanelShortcutEvent): boolean {
   return isPanelShortcut(event, { key: "b", shiftKey: true });
 }
 
+export function isQuoteSelectionShortcut(event: PanelShortcutEvent): boolean {
+  return isPanelShortcut(event, { key: "q" });
+}
+
 export function isTerminalShortcut(event: PanelShortcutEvent): boolean {
   return isPanelShortcut(event, { key: "`" });
 }

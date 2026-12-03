@@ -1,5 +1,31 @@
 import assert from "node:assert/strict";
 
+export async function checkQuoteShortcut(page, { base, sessionId }) {
+  await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });
+  await page.evaluate(() => localStorage.setItem("pi-quote-selection-enabled", "true"));
+  await page.reload({ waitUntil: "domcontentloaded" });
+  const reply = page.getByText("Active branch answer", { exact: true });
+  const composer = page.locator("textarea.chat-input-textarea");
+  await reply.click();
+  // Select without a subsequent pointerup or a visible Quote toolbar.
+  await reply.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const selection = document.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  assert.equal(await page.getByRole("toolbar", { name: "Selected text actions" }).count(), 0);
+  await page.keyboard.press("Control+q");
+  await composer.and(page.locator(":focus")).waitFor();
+  assert.equal(await composer.inputValue(), "> Active branch answer\n\n");
+  await page.keyboard.insertText("My comment");
+  assert.equal(await composer.inputValue(), "> Active branch answer\n\nMy comment", "the caret remains after the quote");
+  await composer.fill("");
+  await page.evaluate(() => localStorage.removeItem("pi-quote-selection-enabled"));
+  console.log("PASS: Ctrl+Q inserts the live transcript selection without sending");
+}
+
 export async function checkTouchQuoteSelection(page, { base, sessionId }) {
   await page.addInitScript(() => localStorage.setItem("pi-quote-selection-enabled", "true"));
   await page.goto(`${base}/?session=${sessionId}`, { waitUntil: "domcontentloaded" });

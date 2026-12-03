@@ -17,7 +17,7 @@ import { checkAgentMemberRename, checkAgentSwitcherKeyboard, checkOpenAgentTabIn
 import { checkSideChatUnread, seedSideChatUnread } from "./side-chat-unread.mjs";
 import { checkSharedCompletionUnread } from "./session-completion-unread.mjs";
 import { checkSubagentUnread, seedSubagentUnread } from "./subagent-unread.mjs";
-import { checkTouchQuoteSelection } from "./quote-selection.mjs";
+import { checkQuoteShortcut, checkTouchQuoteSelection } from "./quote-selection.mjs";
 import { checkGitCompare, createGitCompareFixtures } from "./git-compare.mjs";
 import { checkCodeBackground } from "./code-background.mjs";
 import { checkAssistantMarkdownSource } from "./assistant-markdown-source.mjs";
@@ -348,6 +348,7 @@ try {
   await checkNewSessionWorktreeMenu(page, { base, fixture: projectNavigation });
   if (pullRequest) await checkNewSessionFromPullRequest(page, { base, fixture: pullRequest, number: 42 });
   await checkSessionListKeyboard(page, { base, sessionId: BRANCH });
+  await checkQuoteShortcut(page, { base, sessionId: BRANCH });
   await checkGitCompare(page, { base, fixture: gitCompare });
   await checkFocusedModelShortcut(page, { base, sessionId: BRANCH });
   await checkAgentSwitcherKeyboard(page, { base, sessionId: BRANCH, childId: KEYBOARD_AGENT, childTitle: KEYBOARD_AGENT_TITLE, otherSessionId: APPEND });

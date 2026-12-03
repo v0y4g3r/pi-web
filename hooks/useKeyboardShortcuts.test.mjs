@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handleGlobalEscape, isAgentSwitcherShortcut, isModelSelectorShortcut, isNewSessionShortcut, isRightPanelShortcut, isSessionListShortcut, isTerminalShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
+import { handleGlobalEscape, isAgentSwitcherShortcut, isModelSelectorShortcut, isNewSessionShortcut, isQuoteSelectionShortcut, isRightPanelShortcut, isSessionListShortcut, isTerminalShortcut, registerAbortHandler } from "./useKeyboardShortcuts.ts";
 
 function keydown(key, { tagName = "BUTTON", defaultPrevented = false } = {}) {
   return {
@@ -119,6 +119,7 @@ for (const [key, panel, matches, shiftKey = false] of [
   ["s", "Agents", isAgentSwitcherShortcut],
   ["b", "Sessions", isSessionListShortcut],
   ["b", "right panel", isRightPanelShortcut, true],
+  ["q", "quote selection", isQuoteSelectionShortcut],
   ["`", "terminal", isTerminalShortcut],
 ]) {
   test(`the ${panel} shortcut accepts only Ctrl+${shiftKey ? "Shift+" : ""}${key.toUpperCase()} outside IME composition`, () => {

@@ -8,7 +8,7 @@ import test from "node:test";
 test("quoting a selection into the current chat keeps the caret at the quote's end", async () => {
   for (const path of ["../components/QuoteSelectionPopover.tsx", "../demo/components/ChatWindow.tsx"]) {
     const source = await readFile(new URL(path, import.meta.url), "utf8");
-    const body = source.match(/const quoteSelectionHere = useCallback\(\(\) => \{[\s\S]*?\}, \[[^\]]*\]\);/);
+    const body = source.match(/const quoteSelectionHere = useCallback\(\([^)]*\) => \{[\s\S]*?\}, \[[^\]]*\]\);/);
     assert.ok(body, `expected quoteSelectionHere in ${path}`);
     const code = body[0].replace(/^\s*\/\/.*$/gm, "");
     assert.doesNotMatch(
