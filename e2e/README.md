@@ -104,9 +104,9 @@ Coverage:
   panel toolbar. Its draft stays with it, the duplicate tab closes, and
   other tabs remain open when leaving desktop full-screen mode.
 - A successful subagent, including one with a blue dot saved by an older
-  build, leaves no unread dot in the sidebar or Agents. An unread failure
-  still shows red beside a running sibling. Opening the parent keeps the dot;
-  viewing the failed subagent clears it in both places.
+  build, leaves no unread dot in the sidebar or Agents. A running sibling's
+  spinner stays to the right of More actions and any red failure dot. Opening
+  the parent keeps the dot; viewing the failed subagent clears it in both places.
 - A main-session completion appears in a browser opened after it finishes,
   without using the original browser's storage. A passive open keeps the dot;
   an attended read clears it in both contexts. Old replies are not marked.

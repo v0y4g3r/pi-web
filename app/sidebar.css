@@ -180,8 +180,9 @@
   background: #d97706;
 }
 
-/* Session row: title, branch, time; actions take the time's place on
-   hover. Freshness, hover and selection fill the rounded row, inset from
+/* Session row: title, branch, time; actions take the time's place on hover.
+   Active status stays at the right edge, after any visible actions.
+   Freshness, hover and selection fill the rounded row, inset from
    the sidebar's edges. The title starts in the text column,
    under its group's name; the time ends 4px inside the box, on a folded
    group's summary's edge (no gap before the actions while they are hidden:
@@ -442,7 +443,7 @@ a.session-tree-main {
   --row-action-size: var(--row-button-compact);
 }
 
-.session-tree-action:last-child,
+.session-tree-actions:last-child > .session-tree-action:last-child,
 .session-tree .session-tree-group-action:last-child,
 .file-tree-action:last-child,
 .file-tree-view-toggle {
@@ -541,14 +542,9 @@ a.session-tree-main {
   color: var(--accent);
 }
 
-/* Showing row actions should not make an unread reply look read. */
-.session-tree-session:hover .session-tree-meta:not(.is-unread) {
+/* Only idle time or project metadata gives way to actions, not status dots. */
+.session-tree-session:hover .session-tree-main > .session-tree-meta:not(.is-unread) {
   display: none;
-}
-
-/* A running row has no archive button: its spinner stays beside ⋯. */
-.session-tree-session.is-running:hover .session-tree-meta {
-  display: flex;
 }
 
 /*
@@ -562,12 +558,8 @@ a.session-tree-main {
   display: flex;
 }
 
-.session-tree-session:has(:focus-visible) .session-tree-meta:not(.is-unread) {
+.session-tree-session:has(:focus-visible) .session-tree-main > .session-tree-meta:not(.is-unread) {
   display: none;
-}
-
-.session-tree-session.is-running:has(:focus-visible) .session-tree-meta {
-  display: flex;
 }
 
 /* A row's name field: a session's rename, a file's rename or new folder,
@@ -930,13 +922,12 @@ a.session-tree-main {
     display: flex;
   }
 
-  .session-tree-session:focus-within .session-tree-meta:not(.is-unread),
+  .session-tree-session:focus-within .session-tree-main > .session-tree-meta:not(.is-unread),
   .session-tree-group:focus-within .session-tree-summary {
     display: none;
   }
 
-  .session-tree.is-mobile .session-tree-session:focus-within .session-tree-meta,
-  .session-tree-session.is-running:focus-within .session-tree-meta {
+  .session-tree.is-mobile .session-tree-session:focus-within .session-tree-meta {
     display: flex;
   }
 

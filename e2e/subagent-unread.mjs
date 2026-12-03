@@ -50,6 +50,7 @@ export async function checkSubagentUnread(page, { base, fixture }) {
     await page.goto(`${base}/?session=${parentId}`, { waitUntil: "domcontentloaded" });
     const row = page.locator(`[data-row-key="session:group:${parentId}"]`);
     const spinner = row.getByRole("img", { name: "Agent running…", exact: true });
+    const more = row.getByRole("button", { name: "More actions", exact: true });
     const unread = row.getByRole("img", { name: "New session activity", exact: true });
     const problem = row.getByRole("img", { name: "Unread sub-agent failure or stop", exact: true });
     const agents = page.getByRole("listbox", { name: "Agents", exact: true });
@@ -58,6 +59,9 @@ export async function checkSubagentUnread(page, { base, fixture }) {
     const blueButtons = agents.getByRole("button", { name: /^Mark .* as read$/ });
     const failedDot = workerOption(failed).getByRole("img", { name: "Unread sub-agent failure or stop", exact: true });
     await spinner.waitFor();
+    await row.hover();
+    const [actionBox, spinnerBox] = await Promise.all([more.boundingBox(), spinner.boundingBox()]);
+    assert.ok(actionBox && spinnerBox && actionBox.x + actionBox.width < spinnerBox.x, "the running indicator stays to the right of More actions on hover");
     await openAgents();
     await workerOption(finished).getByText("Interrupted", { exact: true }).waitFor();
     assert.equal(await unread.count(), 0, "a blue dot saved by an older build no longer shows in the sidebar");
@@ -73,7 +77,9 @@ export async function checkSubagentUnread(page, { base, fixture }) {
     await failedDot.waitFor();
     assert.equal(await problem.evaluate((dot) => getComputedStyle(dot).backgroundColor), "rgb(239, 68, 68)");
     assert.equal(await failedDot.evaluate((dot) => getComputedStyle(dot).backgroundColor), "rgb(239, 68, 68)");
-    assert.ok(await spinner.isVisible(), "a failure does not hide a running sibling");
+    const [problemBox, runningBox] = await Promise.all([problem.boundingBox(), spinner.boundingBox()]);
+    assert.ok(problemBox && runningBox && problemBox.x + problemBox.width <= runningBox.x, "the unread failure stays left of the running indicator");
+    assert.ok(Math.abs((runningBox.x + runningBox.width / 2) - (spinnerBox.x + spinnerBox.width / 2)) < 1, "the unread dot does not move the spinner");
     await row.getByRole("link", { name: "Unread parent" }).click();
     assert.ok(await problem.isVisible(), "opening the parent does not read its children");
 

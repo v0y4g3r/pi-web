@@ -653,7 +653,8 @@ const SessionRowView = memo(function SessionRowView({
 
   // A family can have a new result while another member is still active.
   // Keep the unread dot beside the awaiting or running indicator in that case.
-  const showUnread = status.unreadMember !== null || (status.unread && !status.awaiting && !status.running);
+  const hasActiveStatus = status.awaiting || status.running;
+  const showUnread = status.unreadMember !== null || (status.unread && !hasActiveStatus);
   // An archived row shows its family's time like every row, never the archive
   // time: an old session archived today read as "just now" (#1351).
   // Nothing sits before the title, so it gets the room.
@@ -680,10 +681,11 @@ const SessionRowView = memo(function SessionRowView({
     const problem = status.unreadMember === "problem";
     const label = t(problem ? "sidebar.unreadSubagentProblem" : "sidebar.newSessionActivity");
     const title = problem ? label : t("sidebar.newActivity");
-    meta = <>{meta}<SessionUnreadDot label={label} problem={problem} /></>;
+    meta = <><SessionUnreadDot label={label} problem={problem} />{meta}</>;
     metaState += " is-unread";
     metaTitle = metaTitle ? `${metaTitle} · ${title}` : title;
   }
+  const metadata = <span className={`session-tree-meta${metaState}`} title={metaTitle}>{meta}</span>;
 
   // Archive (or restore) one click away: desktop only, never for a running
   // family, which would come straight back.
@@ -705,7 +707,7 @@ const SessionRowView = memo(function SessionRowView({
           {branch}
         </span>
       )}
-      <span className={`session-tree-meta${metaState}`} title={metaTitle}>{meta}</span>
+      {!hasActiveStatus && metadata}
     </>
   );
 
@@ -798,6 +800,7 @@ const SessionRowView = memo(function SessionRowView({
           </button>
         </span>
       )}
+      {hasActiveStatus && metadata}
     </div>
   );
 });

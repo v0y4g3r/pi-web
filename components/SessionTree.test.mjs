@@ -257,15 +257,11 @@ test("a fork's row keeps its name's suffix in view; other titles stay one span",
   }
 });
 
-test("a running row shows the labelled spinner and cannot be archived from the row", () => {
+test("a running row puts the labelled spinner after More actions and offers no quick archive", () => {
   const html = rowMarkup(render({ rows: [sessionRow(session("run"), { status: { running: true, unread: true } })] }), "session:group:run");
-  // The spinner takes the time's place at the right, and the row says it is running.
   assert.match(html, /class="session-tree-row session-tree-session is-running"/);
-  assert.match(html, /<span class="session-tree-title">first run<\/span><span class="session-tree-meta is-running" title="Agent running…"><svg[^>]*class="sidebar-spin" role="img" aria-label="Agent running…"/);
-  assert.doesNotMatch(html, /session-tree-slot/);
-  assert.doesNotMatch(html, /session-tree-unread/);
-  assert.doesNotMatch(html, /aria-label="Archive"/);
-  assert.match(html, /aria-label="More actions"/);
+  assert.match(html, /aria-label="More actions"[^>]*>[\s\S]*?<\/button><\/span><span class="session-tree-meta is-running" title="Agent running…"><svg[^>]*role="img" aria-label="Agent running…"/);
+  assert.doesNotMatch(html, /session-tree-unread|aria-label="Archive"/);
 });
 
 test("an unread row shows the labelled unread dot", () => {
@@ -280,11 +276,8 @@ test("an awaiting row shows the amber dot in the spinner's slot", () => {
   // Awaiting wins the slot (it is the one thing worth knowing), and the row is
   // still the running row it is: same class, same actions, no archive button.
   assert.match(html, /class="session-tree-row session-tree-session is-running"/);
-  assert.match(html, /<span class="session-tree-title">first ask<\/span><span class="session-tree-meta is-awaiting" title="Agent waiting for your input"><span class="session-tree-awaiting" role="img" aria-label="Agent waiting for your input"><\/span><\/span>/);
-  assert.doesNotMatch(html, /sidebar-spin/);
-  assert.doesNotMatch(html, /session-tree-unread/);
-  assert.doesNotMatch(html, /aria-label="Archive"/);
-  assert.match(html, /aria-label="More actions"/);
+  assert.match(html, /aria-label="More actions"[^>]*>[\s\S]*?<\/button><\/span><span class="session-tree-meta is-awaiting" title="Agent waiting for your input"><span class="session-tree-awaiting" role="img" aria-label="Agent waiting for your input"><\/span><\/span>/);
+  assert.doesNotMatch(html, /sidebar-spin|session-tree-unread|aria-label="Archive"/);
 });
 
 test("the selected row is marked and its menu button reports an open menu", () => {
