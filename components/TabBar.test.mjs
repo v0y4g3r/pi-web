@@ -50,3 +50,23 @@ test("overflowing tabs keep the whole bar: the strip has no scrollbar", () => {
     assert.equal(tab["align-items"], "center");
   }
 });
+
+/** Two side chats: the active one's title copies its id, the other's still selects it. */
+function renderSideTabs(activeTabId) {
+  const tabs = [
+    { id: "agent:side-1", label: "Side chat 1", filePath: "Side chat 1", kind: "side" },
+    { id: "agent:side-2", label: "Side chat 2", filePath: "Side chat 2", kind: "side" },
+  ];
+  return renderToStaticMarkup(React.createElement(I18nProvider, null,
+    React.createElement(TabBar, { tabs, activeTabId, onSelectTab() {}, onCloseTab() {} })));
+}
+
+test("the open side chat's tab title copies its session id, and the others still open", () => {
+  const html = renderSideTabs("agent:side-1");
+  assert.match(html, /title="Copy session ID"[^>]*>Side chat 1</);
+  assert.match(html, /title="Side chat 2"[^>]*>Side chat 2</);
+
+  const other = renderSideTabs("agent:side-2");
+  assert.match(other, /title="Side chat 1"[^>]*>Side chat 1</);
+  assert.match(other, /title="Copy session ID"[^>]*>Side chat 2</);
+});

@@ -1,15 +1,17 @@
 "use client";
 
+import type { Translate } from "@/lib/i18n/types";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { useI18n } from "@/hooks/useI18n";
-import { busySubagentSubtrees, countRunningSubagents, sideChatTitle } from "@/lib/session-family";
+import { busySubagentSubtrees, canDeleteFamilyMember, countRunningSubagents, sideChatTitle } from "@/lib/session-family";
 import { MAX_SESSION_STATS_IDS, type SessionUsageSummary } from "@/lib/session-stats";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
+import { useCopiedValue } from "@/hooks/useCopiedValue";
 import { focusIfLost } from "@/lib/stacked-dialog";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
 import type { UnreadSessionIds } from "@/lib/unread-markers";
 import { DeleteConfirm } from "./SessionTree";
-import { PencilIcon, SessionUnreadDot, TrashIcon } from "./SidebarIcons";
+import { CheckIcon, CopyIcon, PencilIcon, SessionUnreadDot, TrashIcon } from "./SidebarIcons";
 import { errorMessage } from "@/lib/errors";
 
 interface Props {
@@ -99,7 +101,7 @@ function useAgentUsage(ids: readonly string[], runningKey: string): Record<strin
   return usage;
 }
 
-function usageTooltip(usage: SessionUsageSummary, t: (key: string) => string, locale: string): string {
+function usageTooltip(usage: SessionUsageSummary, t: Translate, locale: string): string {
   const { tokens } = usage;
   return [
     `${t("session.totalActive")}: ${formatActiveDuration(usage.totalActiveMs)}`,
@@ -184,9 +186,9 @@ function formatRelativeTime(value: string, locale: string): string {
 
 export function statusColor(status: SubagentSessionStatus): string {
   if (status === "running" || status === "starting") return "var(--accent)";
-  if (status === "completed") return "#16a34a";
-  if (status === "failed") return "#dc2626";
-  if (status === "aborted") return "#d97706";
+  if (status === "completed") return "var(--success)";
+  if (status === "failed") return "var(--danger)";
+  if (status === "aborted") return "var(--warning)";
   return "var(--text-dim)";
 }
 
@@ -287,7 +289,7 @@ function AgentRenameForm({ initialName, minHeight, onSave, onClose }: {
           {t("sidebar.cancel")}
         </button>
       </div>
-      {error && <div role="alert" className="text-xs text-[#dc2626] [overflow-wrap:anywhere]">{t("agentSwitcher.renameFailed", { error })}</div>}
+      {error && <div role="alert" className="text-xs text-[var(--danger)] [overflow-wrap:anywhere]">{t("agentSwitcher.renameFailed", { error })}</div>}
     </div>
   );
 }
@@ -520,6 +522,7 @@ function AgentRow({
           </svg>
         </RowSideButton>
       )}
+      {!main && <CopyIdButton sessionId={session.id} label={t("agentSwitcher.copySessionId", { title: primary })} />}
       {rename && (
         <RowSideButton
           ref={renameRef}
@@ -549,10 +552,34 @@ function AgentRow({
   );
 }
 
-function RowSideButton({ ref, title, pressed, danger, disabled, onClick, children }: {
+/**
+ * A member's session id, copied as the composer footer's title does: the id is what
+ * `/…` commands and session files take, so the row's own title is only its label.
+ */
+function CopyIdButton({ sessionId, label }: { sessionId: string; label: string }) {
+  const { t } = useI18n();
+  const { copiedValue, copy } = useCopiedValue();
+  const copied = copiedValue !== null;
+  return (
+    <RowSideButton
+      title={copied ? t("session.copied") : label}
+      ariaLabel={label}
+      copied={copied}
+      onClick={() => copy(sessionId)}
+    >
+      {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+    </RowSideButton>
+  );
+}
+
+function RowSideButton({ ref, title, ariaLabel, pressed, copied, danger, disabled, onClick, children }: {
   ref?: Ref<HTMLButtonElement>;
   title: string;
+  /** A name that stays put while `title` reports a copy. */
+  ariaLabel?: string;
   pressed?: boolean;
+  /** The last click copied: the icon stays accent-tinted until the title says “Copied”. */
+  copied?: boolean;
   danger?: boolean;
   disabled?: boolean;
   onClick: () => void;
@@ -561,8 +588,8 @@ function RowSideButton({ ref, title, pressed, danger, disabled, onClick, childre
   const state = disabled
     ? "cursor-not-allowed text-text-dim opacity-40"
     : danger
-      ? "cursor-pointer text-text-muted hover:bg-[rgba(239,68,68,0.08)] hover:text-[#ef4444] focus-visible:bg-[rgba(239,68,68,0.08)] focus-visible:text-[#ef4444]"
-      : pressed
+      ? "cursor-pointer text-text-muted hover:bg-[rgba(239,68,68,0.08)] hover:text-danger focus-visible:bg-[rgba(239,68,68,0.08)] focus-visible:text-danger"
+      : pressed || copied
         ? "cursor-pointer text-accent hover:bg-bg-hover"
         : "cursor-pointer text-text-muted hover:bg-bg-hover hover:text-text";
   return (
@@ -571,7 +598,7 @@ function RowSideButton({ ref, title, pressed, danger, disabled, onClick, childre
       type="button"
       onClick={onClick}
       title={title}
-      aria-label={title}
+      aria-label={ariaLabel ?? title}
       aria-pressed={pressed}
       disabled={disabled}
       className={`bg-transparent ${state}`}
@@ -614,6 +641,12 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
   const [memberAction, setMemberAction] = useState<{ kind: "rename" | "delete"; id: string } | null>(null);
   const closeMemberAction = () => setMemberAction((current) => current === memberAction ? null : current);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const busySubtrees = useMemo(() => busySubagentSubtrees(subagents, runningSessionIds), [subagents, runningSessionIds]);
+  // A confirmation from before a resume must not become valid again when the run settles.
+  if (memberAction?.kind === "delete") {
+    const target = subagents.find((session) => session.id === memberAction.id);
+    if (!target || target.transient || !canDeleteFamilyMember(target, busySubtrees)) setMemberAction(null);
+  }
   const handleNewSideChat = async () => {
     setNewSideChatPending(true);
     setNewSideChatError(null);
@@ -637,7 +670,6 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
     }
     if (error) setDeleteError(t("sidebar.deleteFailed", { error }));
   };
-  const busySubtrees = useMemo(() => busySubagentSubtrees(subagents, runningSessionIds), [subagents, runningSessionIds]);
   const sortedSubagents = useMemo(() => [...subagents].sort((a, b) => {
     const aRunning = runningSessionIds.has(a.id);
     const bRunning = runningSessionIds.has(b.id);
@@ -757,7 +789,7 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
             newSideChatPending={newSideChatPending}
           />
           {(newSideChatError || deleteError) && (
-            <div role="alert" style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", color: "#dc2626", fontSize: 12, overflowWrap: "anywhere" }}>
+            <div role="alert" style={{ padding: "6px 12px", borderBottom: "1px solid var(--border)", color: "var(--danger)", fontSize: 12, overflowWrap: "anywhere" }}>
               {newSideChatError ?? deleteError}
             </div>
           )}
@@ -782,7 +814,7 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
                 onClose: closeMemberAction,
               }}
               onDelete={session.transient ? undefined : () => setMemberAction({ kind: "delete", id: session.id })}
-              deleteDisabledReason={session.relation?.kind === "subagent" && busySubtrees.has(session.id) ? t("agentSwitcher.deleteSubagentBusy") : undefined}
+              deleteDisabledReason={canDeleteFamilyMember(session, busySubtrees) ? undefined : t("agentSwitcher.deleteSubagentBusy")}
               confirming={memberAction?.kind === "delete" && memberAction.id === session.id}
               onDeleteConfirm={() => { void handleDeleteMember(session.id); }}
               onDeleteCancel={closeMemberAction}

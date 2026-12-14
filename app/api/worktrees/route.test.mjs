@@ -4,12 +4,16 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import test from "node:test";
 import { createJiti } from "jiti";
-import { scratchRepo } from "../../../lib/__fixtures__/scratch-git-repo.mjs";
+import { addScratchSubmodule, scratchRepo } from "../../../lib/__fixtures__/scratch-git-repo.mjs";
 import { seedPullRequestWorktree } from "../../../lib/__fixtures__/github-pr-worktree.mjs";
+
+// Where a worktree's folder goes is a setting; one inherited from the environment would move
+// the checkouts these tests assert the place of.
+delete process.env.PI_WEB_WORKTREE_BASE_SUFFIX;
 
 const jiti = createJiti(import.meta.url, { alias: { "@": process.cwd() } });
 const { GET, POST, DELETE } = await jiti.import("./route.ts");
-const { allowFileRoot } = await jiti.import("../../../lib/allowed-roots.ts");
+const { allowFileRoot } = await jiti.import("../../../lib/file-access.ts");
 
 function removeCheckout(cwd, path, force = false) {
   return DELETE(new Request("http://localhost/api/worktrees", {
@@ -58,6 +62,14 @@ test("checkout removal refuses active sessions below it, without treating a sibl
   repo.git("show-ref", "--verify", "refs/heads/topic");
 });
 
+async function readArchivePreview(cwd, preview = true) {
+  const params = new URLSearchParams({ cwd });
+  if (preview) params.set("removalPreview", "1");
+  const response = await GET(new Request(`http://localhost/api/worktrees?${params}`));
+  assert.equal(response.status, 200);
+  return (await response.json()).removalPreview;
+}
+
 test("archive preview reports fresh local changes only for the linked checkout", async (t) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pi-web-worktree-preview-")));
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -75,24 +87,62 @@ test("archive preview reports fresh local changes only for the linked checkout",
   repo.git("worktree", "add", "-b", "topic", linked);
   allowFileRoot(repo.root);
   allowFileRoot(linked);
-  const preview = async (cwd, flag = "&removalPreview=1") => {
-    const response = await GET(new Request(`http://localhost/api/worktrees?cwd=${encodeURIComponent(cwd)}${flag}`));
-    assert.equal(response.status, 200);
-    return (await response.json()).removalPreview;
-  };
-  assert.deepEqual(await preview(linked), { paths: [], total: 0 });
+  assert.deepEqual(await readArchivePreview(linked), { paths: [], total: 0, hasSubmoduleState: false });
   writeFileSync(join(linked, "keep.txt"), "unstaged\n");
   writeFileSync(join(linked, "staged.txt"), "staged\n");
   repo.git("-C", linked, "add", "--", "staged.txt");
   writeFileSync(join(linked, "local notes 中文.txt"), "untracked\n");
   writeFileSync(join(linked, "ignored.txt"), "ignored\n");
-  assert.equal(await preview(linked, ""), undefined);
-  assert.equal(await preview(repo.root), undefined);
-  const dirty = await preview(linked);
+  assert.equal(await readArchivePreview(linked, false), undefined);
+  assert.equal(await readArchivePreview(repo.root), undefined);
+  const dirty = await readArchivePreview(linked);
   assert.equal(dirty.total, 3);
   assert.deepEqual([...dirty.paths].sort(), ["keep.txt", "local notes 中文.txt", "staged.txt"]);
   assert.equal((await removeCheckout(repo.root, linked)).status, 409);
   assert.equal(readFileSync(join(linked, "keep.txt"), "utf8"), "unstaged\n");
+});
+
+test("a clean linked checkout's preview distinguishes submodule data from uninitialized submodule paths", async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pi-web-submodule-preview-")));
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = join(dir, "agent");
+  t.after(() => {
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const repo = scratchRepo(dir);
+  const modulePath = "vendor/local module 中文";
+  const submodule = addScratchSubmodule(repo, dir, modulePath);
+  allowFileRoot(repo.root);
+  const initialize = (cwd) => repo.git("-C", cwd, "-c", "protocol.file.allow=always", "submodule", "update", "--init");
+  const variants = [
+    ["initialized", initialize, true],
+    ["uninitialized", () => {}, false],
+    ["deinitialized", (cwd) => {
+      initialize(cwd);
+      repo.git("-C", cwd, "submodule", "deinit", "--all");
+    }, true],
+    // Old-form submodules can have their own .git directory instead of an admin directory.
+    ["embedded", (cwd) => repo.git("clone", "--", submodule.root, join(cwd, modulePath)), true],
+  ];
+  for (const [branch, setup, hasSubmoduleState] of variants) {
+    const cwd = join(dir, branch);
+    repo.git("worktree", "add", "-b", branch, cwd);
+    setup(cwd);
+    allowFileRoot(cwd);
+    const preview = await readArchivePreview(cwd);
+    const removal = await removeCheckout(repo.root, cwd);
+    assert.equal(removal.status, hasSubmoduleState ? 409 : 200, branch);
+    assert.deepEqual(preview, { paths: [], total: 0, hasSubmoduleState }, branch);
+    if (hasSubmoduleState) {
+      assert.ok(existsSync(cwd), branch);
+      assert.equal((await removeCheckout(repo.root, cwd, true)).status, 200, branch);
+    }
+    assert.ok(!existsSync(cwd), branch);
+    repo.git("show-ref", "--verify", `refs/heads/${branch}`);
+  }
+  assert.ok(existsSync(join(repo.root, modulePath, "source.txt")), "the main checkout stays intact");
 });
 
 // POSIX test executable stands in for gh; don't rely on machine credentials.

@@ -29,9 +29,9 @@ function WorktreeOption({ worktree, choice, busy, onChoose }: {
   const pathId = useId();
   const warningId = useId();
   const { path, removalPreview } = worktree;
-  const dirty = removalPreview != null && removalPreview.total > 0;
+  const needsForce = removalPreview != null && (removalPreview.total > 0 || removalPreview.hasSubmoduleState);
   const forceApproved = choice === "force-approved" || choice === "force-remove";
-  const canRemove = removalPreview !== null && (!dirty || forceApproved);
+  const canRemove = removalPreview !== null && (!needsForce || forceApproved);
 
   return (
     <li>
@@ -41,20 +41,24 @@ function WorktreeOption({ worktree, choice, busy, onChoose }: {
           checked={isRemoval(choice)}
           disabled={busy || !canRemove}
           onChange={(event) => onChoose(event.currentTarget.checked
-            ? (dirty ? "force-remove" : "remove")
-            : (dirty ? "force-approved" : undefined))}
+            ? (needsForce ? "force-remove" : "remove")
+            : (needsForce ? "force-approved" : undefined))}
         />
         <code id={pathId}>{path}</code>
       </label>
       {removalPreview === null && <p>{t("sidebar.sessionWorktreePreviewUnavailable")}</p>}
-      {dirty && (
+      {needsForce && (
         <div className="session-worktree-local-changes">
-          <p id={warningId}>{t("sidebar.sessionWorktreeForceWarning")}</p>
-          <div className="session-worktree-changed-files" role="region" aria-label={t("sidebar.sessionWorktreeChangedFiles")} tabIndex={0}>
-            <ul>
-              {removalPreview.paths.map((file) => <li key={file}><code>{file}</code></li>)}
-            </ul>
-          </div>
+          <p id={warningId}>{t(removalPreview.hasSubmoduleState
+            ? "sidebar.sessionWorktreeSubmoduleWarning"
+            : "sidebar.sessionWorktreeForceWarning")}</p>
+          {removalPreview.total > 0 && (
+            <div className="session-worktree-changed-files" role="region" aria-label={t("sidebar.sessionWorktreeChangedFiles")} tabIndex={0}>
+              <ul>
+                {removalPreview.paths.map((file) => <li key={file}><code>{file}</code></li>)}
+              </ul>
+            </div>
+          )}
           {removalPreview.paths.length < removalPreview.total && (
             <p>{t("sidebar.sessionWorktreeMoreFiles", { shown: removalPreview.paths.length, total: removalPreview.total })}</p>
           )}

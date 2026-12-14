@@ -32,12 +32,12 @@ The project group's `⋯` menu also offers **Open in new tab**. It opens a new c
 
 ## Creating a Worktree
 
-Choose `New worktree...` from the worktree menu and enter a branch name. From the bar above an empty new chat, the new chat then moves into the new worktree.
+Choose `New worktree...` from the worktree menu and enter a branch name or a GitHub pull request URL; the field tells them apart by itself. From the bar above an empty new chat, the new chat then moves into the new worktree.
 
 Pi Web creates the checkout at:
 
 ```text
-<repo>-worktrees/<branch>
+<repo>/.worktrees/<branch>
 ```
 
 For example, if the main checkout is:
@@ -49,8 +49,10 @@ For example, if the main checkout is:
 and you create branch `codex/worktree-help`, the worktree is created under:
 
 ```text
-/Users/alex/Documents/Workspace/pi-web-worktrees/codex-worktree-help
+/Users/alex/Documents/Workspace/pi-web/.worktrees/codex-worktree-help
 ```
+
+`PI_WEB_WORKTREE_BASE_SUFFIX` replaces the `/.worktrees` appended to the repository path: `-wt` puts a checkout beside the repository as `<repo>-wt`, and a path such as `/wt` puts it inside as `<repo>/wt`. Unset or blank keeps `/.worktrees`. The same value names a removed worktree's repository, so checkouts made under a value the server no longer has group as a project of their own. Restart after changing it; existing worktrees stay where they are.
 
 If the branch already exists, Pi Web adds a worktree for that branch. If it does not exist, Pi Web creates the branch from the current `HEAD`.
 

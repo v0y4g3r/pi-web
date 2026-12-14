@@ -4,9 +4,9 @@ import { useMemo, useState, type CSSProperties } from "react";
 import { vs, vscDarkPlus } from "react-syntax-highlighter/dist/cjs/styles/prism";
 import renderSyntaxNode from "react-syntax-highlighter/dist/esm/create-element";
 import { useI18n } from "@/hooks/useI18n";
-import { usePrismLanguages } from "@/hooks/usePrismLanguages";
+import { usePrismLanguage } from "@/hooks/usePrismLanguages";
 import { useTheme } from "@/hooks/useTheme";
-import { languageForPath } from "@/lib/file-language";
+import { languageForPath } from "@/lib/file-languages";
 import { formatGitLineReference } from "@/lib/git-reference";
 import { highlightGitDiff, type TokenNode } from "@/lib/prism-diff";
 import {
@@ -261,7 +261,7 @@ export function GitDiffView({ patch, path, shortSha, layout, onCopyReference }: 
   // The grammar loads in a chunk of its own (lib/prism-languages.ts); until it
   // is there, and past the line cap, the diff renders as plain text.
   const language = useMemo(() => languageForPath(path), [path]);
-  const prismReady = usePrismLanguages(language !== "text");
+  const prismReady = usePrismLanguage(language, language !== "text");
   const tokens = useMemo(() => {
     if (!file || !prismReady || language === "text" || file.rows.length > DIFF_HIGHLIGHT_MAX_LINES) return null;
     return highlightGitDiff(file, language);

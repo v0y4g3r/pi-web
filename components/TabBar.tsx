@@ -3,7 +3,9 @@
 import { useRef, useState } from "react";
 import { getFileIcon } from "./FileIcons";
 import { useHorizontalStrip } from "@/hooks/useHorizontalStrip";
+import { useCopiedValue } from "@/hooks/useCopiedValue";
 import { useI18n } from "@/hooks/useI18n";
+import { CheckIcon } from "./SidebarIcons";
 import type { FileLineRange } from "@/lib/file-links";
 import type { FileViewerDisplayMode, FileViewerState } from "@/lib/file-viewer-state";
 
@@ -11,7 +13,8 @@ export interface Tab {
   id: string;
   label: string;
   filePath: string;
-  kind?: "terminal" | "agent" | "side" | "git";
+  /** No kind: a file. `extension`: a long-lived extension UI (LongLivedUiTab). */
+  kind?: "terminal" | "agent" | "side" | "extension" | "git";
   closing?: boolean;
   sourceSessionId?: string | null;
   initialDisplayMode?: FileViewerDisplayMode;
@@ -33,6 +36,9 @@ interface Props {
 
 export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTab }: Props) {
   const { t } = useI18n();
+  // An active side chat's title copies its session id: clicking the tab that already
+  // shows would otherwise do nothing, and every other tab pick must stay a pick.
+  const { copiedValue, copy } = useCopiedValue();
   const [hoveredClose, setHoveredClose] = useState<string | null>(null);
   // The strip has no scrollbar (globals.css): a vertical wheel scrolls it
   // sideways, and an opened or selected tab is brought into view.
@@ -59,6 +65,9 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
     >
       {tabs.map((tab) => {
         const isActive = tab.id === activeTabId;
+        const sideId = tab.kind === "side" && tab.id.startsWith("agent:") ? tab.id.slice("agent:".length) : null;
+        const copyId = isActive ? sideId : null;
+        const copied = copyId !== null && copiedValue === copyId;
         return (
           <div
             key={tab.id}
@@ -99,7 +108,8 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               if (event.target !== event.currentTarget) return;
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
-                onSelectTab(tab.id);
+                if (copyId) copy(copyId);
+                else onSelectTab(tab.id);
               } else if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
                 event.preventDefault();
                 const index = tabs.findIndex((item) => item.id === tab.id);
@@ -135,7 +145,6 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
               minWidth: 80,
               flexShrink: 0,
               userSelect: "none",
-              transition: "background 0.1s, color 0.1s",
               boxShadow: dropTarget?.id === tab.id ? `inset ${dropTarget.after ? "-2px" : "2px"} 0 var(--accent)` : undefined,
             }}
           >
@@ -149,13 +158,19 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
                   <rect x="5" y="7" width="14" height="11" rx="2" /><path d="M9 11h.01M15 11h.01M9 15h6M12 7V4M10 4h4" />
                 </svg>
               ) : tab.kind === "side" ? (
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 12a8 8 0 0 1-8 8H5.5a2 2 0 0 1-1.4-3.4A8 8 0 1 1 21 12z" />
-                </svg>
+                copied ? <CheckIcon size={13} /> : (
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 12a8 8 0 0 1-8 8H5.5a2 2 0 0 1-1.4-3.4A8 8 0 1 1 21 12z" />
+                  </svg>
+                )
               ) : tab.kind === "git" ? (
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <circle cx="6" cy="6" r="2.4" /><circle cx="6" cy="18" r="2.4" /><circle cx="17" cy="9" r="2.4" />
                   <path d="M6 8.4v7.2M17 11.4c0 3-2.2 4.8-5 5.4" />
+                </svg>
+              ) : tab.kind === "extension" ? (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M10 3h4v3a2 2 0 1 0 4 0V3h3v7h-3a2 2 0 1 0 0 4h3v7h-7v-3a2 2 0 1 0-4 0v3H3v-7h3a2 2 0 1 0 0-4H3V3h7z" />
                 </svg>
               ) : getFileIcon(tab.label, 13)}
             </span>
@@ -165,8 +180,14 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
                 textOverflow: "ellipsis",
                 flex: 1,
                 fontWeight: isActive ? 500 : 400,
+                cursor: copyId ? "pointer" : undefined,
               }}
-              title={tab.filePath}
+              title={copied ? t("session.copied") : copyId ? t("session.copyId") : tab.filePath}
+              onClick={copyId ? (event) => {
+                // The tab's own click would only re-select what already shows.
+                event.stopPropagation();
+                copy(copyId);
+              } : undefined}
             >
               {tab.label}
             </span>
@@ -187,7 +208,6 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab, onReorderTa
                 cursor: "pointer",
                 padding: 0,
                 flexShrink: 0,
-                transition: "background 0.1s, color 0.1s",
               }}
                title={t(tab.kind === "terminal" ? "terminal.close" : "i18n.close")}
                aria-label={`${t(tab.kind === "terminal" ? "terminal.close" : "i18n.close")} ${tab.label}`}

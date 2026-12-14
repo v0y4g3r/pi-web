@@ -2,11 +2,13 @@
 
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useHorizontalStrip } from "@/hooks/useHorizontalStrip";
+import { useCopiedValue } from "@/hooks/useCopiedValue";
 import { useI18n } from "@/hooks/useI18n";
 import { sideChatTitle } from "@/lib/session-family";
 import type { SessionInfo } from "@/lib/types";
 import { AgentKindIcon, StatusIcon, subagentTitle } from "./AgentSessionPanel";
 import { LockToggle } from "./LockToggle";
+import { CheckIcon } from "./SidebarIcons";
 
 interface Props {
   rootSession: SessionInfo;
@@ -37,6 +39,8 @@ export function AgentMiniStrip({ rootSession, members, selectedSessionId, runnin
   const scrollerRef = useHorizontalStrip<HTMLDivElement>('[aria-current="true"]', `${members.length}\n${selectedSessionId}`);
   // Roving tab stop: one Tab stop for the row, on the chip last focused, else the current one.
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  // The current member chip copies its id: picking it would select what already shows.
+  const { copiedValue, copy } = useCopiedValue();
   const tabStopId = focusedId && (focusedId === rootSession.id || focusedId === LOCK_FOCUS_KEY || members.some((session) => session.id === focusedId))
     ? focusedId
     : selectedSessionId;
@@ -113,17 +117,22 @@ export function AgentMiniStrip({ rootSession, members, selectedSessionId, runnin
           const label = side ? sideChatTitle(session, t("agentSwitcher.sideChat"), members) : subagentTitle(session);
           const running = runningSessionIds.has(session.id);
           const kind = side ? t("agentSwitcher.sideChat") : relation?.profile ?? t("agentSwitcher.subagent");
+          const current = session.id === selectedSessionId;
+          const copied = copiedValue === session.id;
+          const summary = [label, kind, running ? statusText : null].filter(Boolean).join(" · ");
           return (
             <Chip
               key={session.id}
               label={label}
-              title={[label, kind, running ? statusText : null].filter(Boolean).join(" · ")}
-              current={session.id === selectedSessionId}
+              // The current member's click copies, so its tooltip says so; the copy then answers.
+              title={copied ? t("session.copied") : current ? `${summary} · ${t("session.copyId")}` : summary}
+              description={current ? t("session.copyId") : undefined}
+              current={current}
               tabStop={tabStopId === session.id}
-              icon={running ? <StatusIcon status="running" /> : <AgentKindIcon kind={side ? "side" : "subagent"} size={12} />}
+              icon={copied ? <CheckIcon size={12} /> : running ? <StatusIcon status="running" /> : <AgentKindIcon kind={side ? "side" : "subagent"} size={12} />}
               running={running}
               onFocus={() => setFocusedId(session.id)}
-              onClick={() => onSelectSession(session)}
+              onClick={() => current ? copy(session.id) : onSelectSession(session)}
             />
           );
         })}
@@ -143,9 +152,11 @@ export function AgentMiniStrip({ rootSession, members, selectedSessionId, runnin
   );
 }
 
-function Chip({ label, title, current, tabStop, icon, running, onFocus, onClick }: {
+function Chip({ label, title, description, current, tabStop, icon, running, onFocus, onClick }: {
   label: string;
   title: string;
+  /** What a click does, when it is not the row's usual pick. */
+  description?: string;
   current: boolean;
   tabStop: boolean;
   icon: ReactNode;
@@ -159,6 +170,7 @@ function Chip({ label, title, current, tabStop, icon, running, onFocus, onClick 
       onClick={onClick}
       onFocus={onFocus}
       title={title}
+      aria-description={description}
       tabIndex={tabStop ? 0 : -1}
       aria-current={current ? "true" : undefined}
       // Colours as classes, so hover can win over them (an inline colour would).

@@ -78,25 +78,20 @@ export async function checkNewSessionFromPullRequest(page, { base, fixture, numb
   const picker = page.getByRole("group", { name: "New session location", exact: true });
   await picker.getByTitle(`Worktree: ${repo.root}`, { exact: true }).click();
   await page.getByRole("menuitem", { name: "New worktree…", exact: true }).click();
-  const fromPR = page.getByRole("button", { name: "Create from GitHub PR", exact: true });
-  const urlInput = page.getByRole("textbox", { name: "GitHub PR URL", exact: true });
-  if (touch) await fromPR.tap();
-  else {
-    const branchInput = page.getByRole("textbox", { name: "branch name", exact: true });
-    await branchInput.fill("review/follow-up");
-    await fromPR.click();
-    await urlInput.fill("https://github.com/upstream/project/issues/42");
-    await urlInput.press("Enter");
+  // One field: a link creates from its PR, a branch name from that branch.
+  const sourceInput = page.getByRole("textbox", { name: "Branch name or GitHub PR URL", exact: true });
+  if (!touch) {
+    await sourceInput.fill("review/follow-up");
+    assert.equal(await sourceInput.inputValue(), "review/follow-up", "a branch name is typed as it is");
+    await sourceInput.fill("https://github.com/upstream/project/issues/42");
+    await sourceInput.press("Enter");
     await page.getByRole("alert").filter({ hasText: "Enter a GitHub PR URL" }).waitFor();
     assert.equal(new URL(page.url()).searchParams.get("cwd"), repo.root, "a refusal leaves the composer in place");
-    await page.getByRole("button", { name: "Use a branch name", exact: true }).click();
-    assert.equal(await branchInput.inputValue(), "review/follow-up");
-    await fromPR.click();
+    assert.equal(await sourceInput.inputValue(), "https://github.com/upstream/project/issues/42", "the refused link stays for editing");
   }
-  assert.ok(await urlInput.evaluate((element) => element === document.activeElement), "switching source focuses the PR URL");
-  await urlInput.fill(`${prUrl(number)}/files#diff-e2e`);
+  await sourceInput.fill(`${prUrl(number)}/files#diff-e2e`);
   if (touch) await page.getByRole("button", { name: "Create", exact: true }).tap();
-  else await urlInput.press("Enter");
+  else await sourceInput.press("Enter");
   const cwd = worktree(number);
   await page.waitForURL((url) => url.searchParams.get("cwd") === cwd && !url.searchParams.has("session"));
   await picker.getByTitle(`Worktree: ${cwd}`, { exact: true }).waitFor();
@@ -240,7 +235,7 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         if (!mobile) {
           await showSidebarFiles(page);
           await page.getByTitle(fixture.note.replace(/\\/g, "/"), { exact: true }).click();
-          const iframe = page.locator("#file-panel iframe");
+          const iframe = page.locator("#file-panel iframe:visible");
           await iframe.waitFor();
           fileFrame = await (await iframe.elementHandle()).contentFrame();
           await fileFrame.locator("#notes").fill("Keep this file preview");
@@ -273,13 +268,15 @@ export async function checkProjectNavigation({ browser, base, artifacts, fixture
         if (mobile) {
           // A gone directory stays an explicit failed destination; it must
           // not turn into another project/session or recreate the directory.
+          // Named once, then forgotten: the address drops its `cwd` so a
+          // reload does not ask again (#1879).
           rmSync(fixture.empty, { recursive: true });
           const tab = await openTab(empty.projectKey);
           await tab.getByText(`Directory does not exist: ${empty.cwd}`, { exact: true }).waitFor();
-          assert.equal(new URL(tab.url()).searchParams.get("cwd"), empty.cwd);
+          await tab.waitForURL((url) => !url.searchParams.has("cwd"));
           assert.equal(await selected(tab).count(), 0);
           await tab.close();
-          console.log("PASS: an unavailable project's new tab shows the validation error, not another session");
+          console.log("PASS: an unavailable project's new tab shows the validation error once, not another session");
         }
         // + still means New here, not another tab, and chooses the same worktree.
         await showSessions();

@@ -56,6 +56,17 @@ test("the Main agent chip sits outside the scrolling members, and only the curre
   assert.match(buttons[1], /class="[^"]*text-text-muted[^"]*hover:text-text/);
 });
 
+test("only the current member chip says its click copies the session id", () => {
+  const buttons = [...render("b").matchAll(/<button[^>]*>/g)].map(([tag]) => tag);
+  assert.match(buttons[2], /title="Plan · plan · Running · Copy session ID"/);
+  assert.match(buttons[2], /aria-description="Copy session ID"/);
+  for (const other of [buttons[0], buttons[1], buttons[3]]) {
+    assert.doesNotMatch(other, /Copy session ID/);
+  }
+  // The main agent chip stays a plain pick even when its row is current (locked on it).
+  assert.doesNotMatch(render("main", true).split('class="tabbar-scroll"')[0], /Copy session ID/);
+});
+
 test("the padlock sits after the scrolling members and says whether the strip is locked", () => {
   const unlocked = [...render("b").matchAll(/<button[^>]*>/g)].map(([tag]) => tag).at(-1);
   assert.match(unlocked, /aria-label="Lock: show this strip on the main agent too"/);

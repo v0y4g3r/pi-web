@@ -169,7 +169,7 @@ export async function checkAgentMemberRename(page, { base, parentId, memberId, m
   const bounds = await agents.boundingBox();
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= page.viewportSize().width + 1);
   if (!touch) {
-    assert.equal(Math.round(bounds.width), 480, "the desktop panel leaves room for the pencil button");
+    assert.equal(Math.round(bounds.width), 516, "the desktop panel leaves room for the member buttons");
     await memberRow.press("Alt+Enter");
     await activeTab.getByText(memberTitle, { exact: true }).waitFor();
     await tabComposer.fill(draft);

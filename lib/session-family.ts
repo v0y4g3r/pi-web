@@ -8,11 +8,12 @@ export const SIDE_SESSION_NAME = "Side chat";
 
 const SIDE_NAME_MAX_LENGTH = 40;
 
-/** Text as a side chat's name: its first line, shortened. */
+/** Text as a side chat's name: its first line, shortened by code points so a surrogate pair is never split. */
 export function sideChatNameFromText(text: string): string | null {
   const line = text.trim().split("\n")[0].trim();
   if (!line) return null;
-  return line.length > SIDE_NAME_MAX_LENGTH ? `${line.slice(0, SIDE_NAME_MAX_LENGTH).trimEnd()}…` : line;
+  const points = Array.from(line);
+  return points.length > SIDE_NAME_MAX_LENGTH ? `${points.slice(0, SIDE_NAME_MAX_LENGTH).join("").trimEnd()}…` : line;
 }
 
 /** A side chat's name from a message it is sent. Commands name nothing. */
@@ -146,23 +147,32 @@ export function countRunningSubagents(
   return subagents.filter((session) => runningSessionIds.has(session.id)).length;
 }
 
-/** Every active member blocks deletion of itself and the subagent ancestors that would take it along. */
+function isActiveFamilyMember({ id, relation }: Pick<SessionInfo, "id" | "relation">, activeIds: ReadonlySet<string>): boolean {
+  const status = relation?.kind === "subagent" ? relation.status : undefined;
+  return activeIds.has(id) || status === "starting" || status === "queued" || status === "running";
+}
+
+/** Active members block deletion of subagent ancestors that would take them along. */
 export function busySubagentSubtrees(
   members: readonly SessionInfo[],
   runningIds: ReadonlySet<string>,
 ): Set<string> {
   const parentById = new Map(members.flatMap(({ id, relation }) => isHiddenRelation(relation) ? [[id, relation.parentSessionId]] : []));
   const busy = new Set<string>();
-  for (const { id, relation } of members) {
-    const status = relation?.kind === "subagent" ? relation.status : undefined;
-    if (!runningIds.has(id) && status !== "starting" && status !== "queued" && status !== "running") continue;
-    let memberId: string | undefined = id;
+  for (const member of members) {
+    if (!isActiveFamilyMember(member, runningIds)) continue;
+    let memberId: string | undefined = member.id;
     while (memberId !== undefined && parentById.has(memberId) && !busy.has(memberId)) {
       busy.add(memberId);
       memberId = parentById.get(memberId);
     }
   }
   return busy;
+}
+
+/** Side chats stop with their wrapper; subagents may be deleted only after their subtree settles. */
+export function canDeleteFamilyMember(session: Pick<SessionInfo, "id" | "relation">, busyIds: ReadonlySet<string>): boolean {
+  return session.relation?.kind === "side" || (session.relation?.kind === "subagent" && !isActiveFamilyMember(session, busyIds));
 }
 
 /** The top bar's Agents badge: how many run while any does, else how many there are. */

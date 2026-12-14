@@ -750,14 +750,16 @@ export function buildArchiveRows(
  * Root ids of live, non-pinned, non-running, non-unread, non-selected
  * families of `projectKey` whose latestModified is older than
  * now - olderThanMs. Transient families have no file and are never archived.
+ * `"all"` sets no age limit: every family that passes the rest is taken
+ * (the group menu's "Archive all sessions").
  */
 export function familiesToArchive(
   input: Pick<SessionTreeInput, "sessions" | "uiState" | "runningIds" | "unreadIds" | "selectedSessionId">,
   projectKey: string,
-  olderThanMs: number,
+  olderThanMs: number | "all",
   now: number,
 ): string[] {
-  const cutoff = now - olderThanMs;
+  const cutoff = olderThanMs === "all" ? Number.POSITIVE_INFINITY : now - olderThanMs;
   const ids: string[] = [];
   for (const family of listSessionFamilies(input.sessions)) {
     if (familyProjectKey(family) !== projectKey) continue;
@@ -908,8 +910,7 @@ export function groupDropAt(blocks: readonly GroupBlock[], draggedKey: string, y
 }
 
 /**
- * Move up / Move down in a group's menu: the move that swaps `key` with its
- * neighbour in its band (`projects` in group order). Null at the band's edge.
+ * Move a favorite one place in the group order. Ordinary projects follow activity.
  */
 export function adjacentProjectMove(
   projects: readonly SidebarProject[],
@@ -917,8 +918,8 @@ export function adjacentProjectMove(
   direction: "up" | "down",
 ): { anchorKey: string; position: ProjectMovePosition } | null {
   const project = projects.find((item) => item.key === key);
-  if (!project) return null;
-  const band = projects.filter((item) => item.pinned === project.pinned);
+  if (!project?.pinned) return null;
+  const band = projects.filter((item) => item.pinned);
   const index = band.indexOf(project);
   const neighbour = band[direction === "up" ? index - 1 : index + 1];
   if (!neighbour) return null;

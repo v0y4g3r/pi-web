@@ -50,13 +50,17 @@ export function getNextExpandedWidgetKey(
  * `children` (the status line) joins the triggers in one row, so the whole row
  * scrolls sideways together; the expanded panel stays above it, out of the scroll.
  */
-export function ExtensionWidgets({ widgets, children }: { widgets: ExtensionWidgetItem[]; children?: ReactNode }) {
+export function ExtensionWidgets({ widgets, children, expandOnMount = true }: {
+  widgets: ExtensionWidgetItem[];
+  children?: ReactNode;
+  expandOnMount?: boolean;
+}) {
   const { t } = useI18n();
   const idPrefix = useId();
   const previousContentsRef = useRef<Map<string, string[]> | null>(null);
   const updateClearTimersRef = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const [expandedWidgetKey, setExpandedWidgetKey] = useState<string | null>(
-    () => getDefaultExpandedWidgetKey(widgets),
+    () => expandOnMount ? getDefaultExpandedWidgetKey(widgets) : null,
   );
   const [updatingWidgetKeys, setUpdatingWidgetKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -133,7 +137,6 @@ export function ExtensionWidgets({ widgets, children }: { widgets: ExtensionWidg
                 className="extension-widget-panel"
                 aria-labelledby={triggerId}
               >
-                <div className="extension-widget-panel-heading">{widget.key}</div>
                 <pre className="extension-widget-content">
                   <AnsiText text={formatExtensionWidgetContent(widget.lines)} />
                 </pre>

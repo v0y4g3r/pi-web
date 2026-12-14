@@ -100,6 +100,25 @@ export function groupModelOptions(options: ModelSelectorOption[]): ModelSelector
   return groups;
 }
 
+/**
+ * A picked row closes the menu. Another model, or any pick while the current one was chosen
+ * automatically, changes the model; the current model again is reapplied where the owner can.
+ */
+export function chooseModelOption(
+  option: ModelSelectorOption,
+  selector: Pick<ModelSelectorProps, "value" | "isAutoSelection" | "onChange" | "onReselect"> & {
+    setOpen: (open: boolean) => void;
+    setFilter: (filter: string) => void;
+  },
+): void {
+  const { value, isAutoSelection, setOpen, setFilter, onChange, onReselect } = selector;
+  const active = option.modelId === value?.modelId && option.provider === value?.provider;
+  setOpen(false);
+  setFilter("");
+  if (!active || isAutoSelection) onChange(option.provider, option.modelId);
+  else onReselect?.(option.provider, option.modelId);
+}
+
 export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>(function ModelSelector({
   options,
   value,
@@ -292,17 +311,13 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
         cursor: locked ? "not-allowed" : "pointer",
         fontSize: 12,
         opacity: locked ? 0.5 : 1,
-        transition: "background 0.12s, color 0.12s",
       };
 
   const choose = (option: ModelSelectorOption) => {
-    const active = option.modelId === value?.modelId && option.provider === value?.provider;
-    // A click or Enter both end the picker: hand focus to the composer.
     restoreFocusRef.current = true;
-    setOpen(false);
-    setFilter("");
-    if (!active || isAutoSelection) onChange(option.provider, option.modelId);
-    else onReselect?.(option.provider, option.modelId);
+    chooseModelOption(option, {
+      value, isAutoSelection, setOpen, setFilter, onChange, onReselect,
+    });
   };
 
   const saveDefault = (option: ModelSelectorOption) => {
@@ -422,9 +437,12 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
 
       {open && anchorRect && (() => {
         // Fixed coordinates belong to the layout viewport, which a phone
-        // keyboard does not shrink: measure from the visible part's top and
-        // hang an upward panel from `top` rather than from `bottom`.
+        // keyboard does not shrink and a pinch zoom can pan past: measure from
+        // the visible part's edges and hang an upward panel from `top` rather
+        // than from `bottom`. A phone panel spans the visible width, so a
+        // zoomed (or auto-zoomed) page keeps its filter and rows on screen.
         const viewportTop = window.visualViewport?.offsetTop ?? 0;
+        const viewportLeft = window.visualViewport?.offsetLeft ?? 0;
         const viewportHeight = window.visualViewport?.height ?? window.innerHeight;
         const viewportWidth = window.visualViewport?.width ?? window.innerWidth;
         // A trigger the keyboard covers (a Settings field) still gets a
@@ -440,7 +458,7 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
         // The wide composer trigger shouldn't force the list to fill the toolbar too.
         const minWidth = variant === "field" ? anchorRect.width : Math.min(anchorRect.width, 220);
         const horizontalPosition: CSSProperties = isMobile
-          ? { left: 8, right: 8, maxWidth: "calc(100vw - 16px)" }
+          ? { left: viewportLeft + 8, width: Math.max(0, viewportWidth - 16) }
           : { left: anchorRect.left, width: "max-content", minWidth, maxWidth: Math.max(minWidth, viewportWidth - anchorRect.left - 8) };
 
         return (
@@ -448,6 +466,7 @@ export const ModelSelector = forwardRef<ModelSelectorHandle, ModelSelectorProps>
             ref={panelRef}
             id={listboxId}
             role="listbox"
+            className={openAbove ? "motion-open-up" : "motion-open-down"}
             aria-label={ariaLabel}
             style={{
               position: "fixed",

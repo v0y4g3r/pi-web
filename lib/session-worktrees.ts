@@ -1,3 +1,4 @@
+import { missingCwdFromBody } from "./missing-cwd";
 import type { SessionInfo } from "./types";
 import type { WorktreeRemovalPreview } from "./worktree";
 
@@ -33,8 +34,8 @@ export async function findSessionWorktrees(sessions: readonly SessionInfo[], act
     const params = new URLSearchParams({ cwd });
     if (action === "archive") params.set("removalPreview", "1");
     const response = await fetch(`/api/worktrees?${params}`, { cache: "no-store" });
-    // In particular, a vanished cwd may still be grouped under its repository.
-    if (response.status === 403) continue;
+    // A vanished cwd may still belong to the project in the catalogue. There is nothing to remove.
+    if (response.status === 403 || (response.status === 400 && missingCwdFromBody(await response.json()) === cwd)) continue;
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const { projectRoot, currentWorktreePath, worktrees, removalPreview } = await response.json() as {
       projectRoot: string;

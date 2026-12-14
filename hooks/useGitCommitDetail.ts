@@ -1,5 +1,7 @@
 "use client";
 
+import type { Translate } from "@/lib/i18n/types";
+
 import { useEffect, useState } from "react";
 import type { GitCommitDetail, GitCommitResponse } from "@/lib/git-types";
 
@@ -16,7 +18,7 @@ export type GitCommitState =
 export function useGitCommitDetail(
   cwd: string | null,
   sha: string | null,
-  translate: (key: string) => string,
+  translate: Translate,
 ): GitCommitState {
   const [state, setState] = useState<GitCommitState>({ status: "idle" });
 

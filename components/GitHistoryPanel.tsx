@@ -428,7 +428,7 @@ function CenteredNotice({ children, tone }: { children: ReactNode; tone?: "error
         padding: 24,
         textAlign: "center",
         fontSize: 12,
-        color: tone === "error" ? "#f87171" : "var(--text-muted)",
+        color: tone === "error" ? "var(--danger)" : "var(--text-muted)",
       }}
     >
       {children}

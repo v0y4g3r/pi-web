@@ -1,13 +1,9 @@
-/**
- * A file's Prism grammar by its name: shared by the file viewer's route
- * (`/api/files ?type=read` names a file's language) and the Git window's diff,
- * so both highlight a file the same way.
- *
- * Every name here but "text", "pdf" and "word" must be a grammar
- * `refractor/all` registers; a name it lacks renders plain. "html" and
- * "markdown" also turn on the viewer's Preview, so templates that are not
- * pages take "markup". `.m` stays plain: Objective-C and MATLAB both use it.
- */
+// The language `/api/files ?type=read` names for a file, by its extension.
+// The source view highlights every language here but text, pdf and word with
+// the Prism grammar of that name (lib/prism-language-table.ts); a name it lacks renders
+// plain. "html" and "markdown" also turn on FileViewer's Preview, so templates
+// that are not pages take "markup". `.m` stays plain: Objective-C and MATLAB
+// both use it.
 export const EXT_TO_LANGUAGE: Record<string, string> = {
   ts: "typescript", tsx: "tsx", mts: "typescript", cts: "typescript",
   js: "javascript", jsx: "jsx", mjs: "javascript", cjs: "javascript",

@@ -1,5 +1,7 @@
 "use client";
 
+import type { Translate } from "@/lib/i18n/types";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { GitRangeResponse } from "@/lib/git-types";
 
@@ -15,7 +17,7 @@ export interface GitRangeComparison {
   refresh: () => void;
 }
 
-function failureMessage(reason: GitRangeResponse["reason"], translate: (key: string) => string): string {
+function failureMessage(reason: GitRangeResponse["reason"], translate: Translate): string {
   if (reason === "no-merge-base") return translate("git.noMergeBase");
   if (reason === "not-a-repository") return translate("git.notARepository");
   return translate("git.rangeFailed");
@@ -30,7 +32,7 @@ export function useGitRange(
   cwd: string | null,
   base: string | null,
   target: string | null,
-  translate: (key: string) => string,
+  translate: Translate,
 ): GitRangeComparison {
   const [state, setState] = useState<GitRangeState>({ status: "idle" });
   const [revision, setRevision] = useState(0);

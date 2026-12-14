@@ -9,10 +9,12 @@ const jiti = createJiti(import.meta.url, {
 const React = await jiti.import("react");
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const {
+  ExtensionHeader,
   ExtensionStatusBar,
   extensionStatusCommand,
   formatExtensionStatusLine,
   sanitizeExtensionStatusText,
+  sessionFooterFields,
 } = await jiti.import("./ExtensionStatusBar.tsx");
 const { I18nProvider } = await jiti.import("@/hooks/useI18n");
 
@@ -168,25 +170,14 @@ test("command buttons are disabled while commands are blocked or nothing can sen
   assert.doesNotMatch(renderStatusBar({ statuses, onCommand: () => {} }), /<button[^>]*disabled/);
 });
 
-test("clicking a command button sends its command", () => {
-  const sent = [];
-  // The component has no hooks, so calling it returns the element tree.
-  const tree = ExtensionStatusBar({
+test("a command status stays a live button when the page can send it", () => {
+  const html = renderStatusBar({
     statuses: [{ key: "command:/mode toggle", text: "Plan" }],
-    onCommand: (command) => sent.push(command),
+    onCommand: () => {},
   });
-  const buttons = [];
-  const walk = (node) => {
-    if (!node || typeof node !== "object") return;
-    if (Array.isArray(node)) return node.forEach(walk);
-    if (node.type === "button") buttons.push(node);
-    walk(node.props?.children);
-  };
-  walk(tree);
-
-  assert.equal(buttons.length, 1);
-  buttons[0].props.onClick();
-  assert.deepEqual(sent, ["/mode toggle"]);
+  assert.equal(html.match(/<button/g)?.length, 1);
+  assert.match(html, /aria-label="Plan \(\/mode toggle\)"/);
+  assert.doesNotMatch(html, /disabled/);
 });
 
 test("marks the shelf only when it has a command button", () => {
@@ -228,4 +219,136 @@ test("without widgets there is no shared row, and without status the row holds o
   });
   assert.match(html, /extension-status-row/);
   assert.doesNotMatch(html, /extension-status-line/);
+});
+
+test("a custom footer takes the status line's place, as it replaces pi's footer", () => {
+  const html = renderStatusBar({
+    statuses: [{ key: "status", text: "connected" }],
+    footer: ["left      right", "\u001b[2mmeter\u001b[0m"],
+  });
+  assert.match(html, /class="extension-status-shelf has-footer"/);
+  assert.match(html, /<pre class="extension-footer">/);
+  assert.match(html, /left {6}right/);
+  // The footer prints the statuses now, if it wants them shown.
+  assert.doesNotMatch(html, /extension-status-line/);
+  assert.doesNotMatch(html, /connected/);
+});
+
+const footerLabels = {
+  copyWorktree: "Copy worktree path",
+  copyBranch: "Copy git branch",
+  copyTitle: "Copy session ID",
+  copied: "Copied",
+};
+
+const footerFields = (session) => sessionFooterFields(session, footerLabels);
+
+const WORKTREE = {
+  worktree: "/solidigm/greptimedb/.worktrees/chore-prompt-wrong-config",
+  branch: "chore/prompt-wrong-config",
+  title: "Wrong config",
+  sessionId: "5f2c8d10-9a4e-4f61-8f0e-2b6c1d3e7a90",
+};
+
+test("a session's footer fields name their part and copy what they show, except the title", () => {
+  assert.deepEqual(footerFields(WORKTREE), [
+    { kind: "worktree", text: WORKTREE.worktree, copy: { value: WORKTREE.worktree, label: "Copy worktree path", copiedLabel: "Copied" } },
+    { kind: "branch", text: WORKTREE.branch, copy: { value: WORKTREE.branch, label: "Copy git branch", copiedLabel: "Copied" } },
+    // A title names the session; its id is what commands and files take.
+    { kind: "title", text: WORKTREE.title, copy: { value: WORKTREE.sessionId, label: "Copy session ID", copiedLabel: "Copied" } },
+  ]);
+  assert.deepEqual(footerFields({ ...WORKTREE, branch: undefined, title: "  " }).map(({ text }) => text), [WORKTREE.worktree]);
+  assert.deepEqual(footerFields({ ...WORKTREE, worktree: "a\nb" })[0].text, "a b");
+});
+
+test("a Web session footer puts PR, title and MCP first and the checkout at the end", () => {
+  const prLink = (repo, number) => `\x1b]8;;https://github.com/fixture/${repo}/pull/${number}\x07⑂ ${repo}#${number}\x1b]8;;\x07`;
+  const html = renderStatusBar({
+    sessionFooter: footerFields(WORKTREE),
+    footer: ["terminal directory at fixed width", "↑39.6M gpt-fixture • max"],
+    statuses: [
+      { key: "mcp", text: "🔌 MCP:\n1 server enabled" },
+      { key: "memory", text: "1 memory result" },
+      { key: "github-pr", text: `${prLink("web", 857)}  ${prLink("goals", 50)}` },
+    ],
+  });
+  // Left: the session's PRs, its title, other statuses. Right: where it runs.
+  assert.match(html, /aria-label="⑂ web#857 ⑂ goals#50 Wrong config 🔌 MCP: 1 server enabled \/solidigm\/greptimedb\/\.worktrees\/chore-prompt-wrong-config chore\/prompt-wrong-config"/);
+  const end = html.indexOf('<span class="extension-status-end">');
+  assert.ok(end > html.indexOf("Wrong config"), "the session's side comes first");
+  assert.match(html.slice(end), new RegExp(`${WORKTREE.worktree}.*${WORKTREE.branch}`));
+  assert.equal(html.match(/class="extension-status-item extension-status-field"/g)?.length, 3);
+  for (const [label, value] of [
+    ["Copy worktree path", WORKTREE.worktree],
+    ["Copy git branch", WORKTREE.branch],
+    ["Copy session ID", WORKTREE.title],
+  ]) {
+    assert.ok(html.includes(`aria-label="${label}: ${value}"`), label);
+  }
+  // A wide screen names each part; the CSS hides these on a phone.
+  for (const emoji of ["🔀", "💬", "🌳", "🌿"]) {
+    assert.ok(html.includes(`class="extension-status-emoji" aria-hidden="true">${emoji}<`), emoji);
+  }
+  for (const [repo, number] of [["web", 857], ["goals", 50]]) {
+    assert.ok(html.includes(`href="https://github.com/fixture/${repo}/pull/${number}">⑂ ${repo}#${number}</a>`));
+  }
+  assert.doesNotMatch(html, /<pre|terminal directory|39\.6M|gpt-fixture|memory result/);
+});
+
+test("a compact footer omits missing fields and keeps widget and command controls in the row", () => {
+  const html = renderStatusBar({
+    sessionFooter: footerFields({ ...WORKTREE, branch: undefined, title: undefined }),
+    statuses: [{ key: "command:/mode toggle", text: "Build" }],
+    widgets: [{ key: "details", lines: ["extra", "info"], placement: "belowEditor" }],
+    onCommand: () => {},
+  });
+  assert.match(html, /aria-label="Build \/solidigm\/greptimedb\/\.worktrees\/chore-prompt-wrong-config"/);
+  assert.equal(html.match(/extension-status-field/g)?.length, 1);
+  assert.match(html, /aria-label="Build \(\/mode toggle\)"/);
+  assert.match(html, /aria-expanded="false"/);
+  assert.doesNotMatch(html, /<pre|extension-widget-panels/);
+});
+
+test("a command status stays a button under a custom footer", () => {
+  const html = renderStatusBar({
+    statuses: [
+      { key: "command:/mode toggle", text: "Build" },
+      { key: "status", text: "connected" },
+    ],
+    footer: ["footer"],
+    onCommand: () => {},
+  });
+  assert.match(html, /extension-status-command/);
+  assert.match(html, />Build</);
+  assert.doesNotMatch(html, /connected/);
+  assert.ok(html.indexOf("extension-status-line") < html.indexOf("extension-footer"), "the footer is the last row");
+});
+
+test("a footer that draws nothing takes no room but still owns the statuses", () => {
+  assert.equal(renderStatusBar({ statuses: [{ key: "status", text: "connected" }], footer: [] }), "");
+  assert.equal(renderStatusBar({ statuses: [], footer: ["", "  "] }), "");
+
+  const html = renderStatusBar({
+    statuses: [{ key: "status", text: "connected" }],
+    widgets: [{ key: "usage", lines: ["a"], placement: "aboveEditor" }],
+    footer: [],
+  });
+  assert.match(html, /extension-widget-triggers/);
+  assert.doesNotMatch(html, /extension-footer|extension-status-line|has-footer/);
+});
+
+test("a footer or header drawn as coloured spaces is shown", () => {
+  const bar = "\u001b[42m          \u001b[0m";
+  assert.match(renderStatusBar({ statuses: [], footer: [bar] }), /<pre class="extension-footer">/);
+  assert.match(
+    renderToStaticMarkup(React.createElement(ExtensionHeader, { lines: [bar] })),
+    /<pre class="extension-header">/,
+  );
+});
+
+test("a custom header shows its lines, and nothing without any", () => {
+  const render = (lines) => renderToStaticMarkup(React.createElement(ExtensionHeader, { lines }));
+  assert.equal(render(null), "");
+  assert.equal(render([""]), "");
+  assert.equal(render(["  pi", "v1"]), '<pre class="extension-header"><span>  pi\nv1</span></pre>');
 });

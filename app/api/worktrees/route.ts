@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { existsSync } from "fs";
-import { addPullRequestWorktree, addWorktree, findCurrentWorktreePath, listWorktrees, readWorktreeRemovalPreview, removeWorktree, resolveProject, WorktreeBranchInUseError, worktreeRemovalRequiresForce } from "@/lib/worktree";
+import { addPullRequestWorktree, addWorktree, findCurrentWorktreePath, isWorktreeRoot, listWorktrees, readWorktreeRemovalPreview, removeWorktree, resolveProject, WorktreeBranchInUseError, worktreeRemovalRequiresForce } from "@/lib/worktree";
 import { PullRequestWorktreeError } from "@/lib/github-pr-worktree";
 import { allowFileRoot, getAllowedFileRoots, isExistingFilePathAllowed, isFilePathAllowed } from "@/lib/file-access";
 import { projectIdentityKey } from "@/lib/project-identity";
 import { errorMessage } from "@/lib/errors";
+import { cwdMissingBody } from "@/lib/missing-cwd";
 import { hasBusyRpcSessionInWorktree } from "@/lib/rpc-manager";
 
 class WorktreeBusyError extends Error {}
@@ -19,7 +20,31 @@ async function checkCwdAllowed(cwd: string): Promise<NextResponse | null> {
   return null;
 }
 
-// GET /api/worktrees?cwd=  →  { projectRoot, projectKey, isGit, isTopLevel, currentWorktreePath, worktrees }
+/**
+ * Worktree mutations belong to a repository or worktree root, not a
+ * subdirectory inside a repository: otherwise a subdirectory workspace could
+ * create (and auto-allow) or delete worktrees of its enclosing repository.
+ */
+async function checkWorktreeRootAllowed(cwd: string): Promise<NextResponse | null> {
+  if (await isWorktreeRoot(cwd) === false) {
+    return NextResponse.json(
+      { error: "Worktrees can only be managed from a repository or worktree root" },
+      { status: 403 },
+    );
+  }
+  return null;
+}
+
+/** True when `repoRoot`'s worktree list answers and `cwd` is none of its checkouts. */
+async function isRemovedFrom(repoRoot: string, cwd: string): Promise<boolean> {
+  try {
+    return findCurrentWorktreePath(await listWorktrees(repoRoot), cwd) === null;
+  } catch {
+    return false;
+  }
+}
+
+// GET /api/worktrees?cwd=  →  { projectRoot, projectKey, isGit, isTopLevel, currentWorktreePath, worktrees, removedWorktree? }
 // &removalPreview=1 inspects just the current linked checkout for the archive dialog.
 export async function GET(req: Request) {
   try {
@@ -28,6 +53,12 @@ export async function GET(req: Request) {
     if (!cwd) {
       return NextResponse.json({ error: "cwd is required" }, { status: 400 });
     }
+    // A removed worktree's folder is gone, so the existing-path check below
+    // would refuse it as outside the roots: answer the typed refusal instead,
+    // for a path the roots allow by name, so a new session leaves it (#1875).
+    if (!existsSync(cwd) && isFilePathAllowed(cwd, await getAllowedFileRoots())) {
+      return NextResponse.json(cwdMissingBody(cwd), { status: 400 });
+    }
     const denied = await checkCwdAllowed(cwd);
     if (denied) return denied;
 
@@ -35,18 +66,31 @@ export async function GET(req: Request) {
     let worktrees: Awaited<ReturnType<typeof listWorktrees>> = [];
     let currentWorktreePath: string | null = null;
     let isGit = true;
+    let removedWorktree = false;
     try {
-      // For a removed-worktree cwd (session of a deleted worktree), fall back
-      // to the inferred project root so the switcher still shows the project.
-      worktrees = await listWorktrees(existsSync(cwd) ? cwd : project.projectRoot);
+      worktrees = await listWorktrees(cwd);
       currentWorktreePath = findCurrentWorktreePath(worktrees, cwd);
     } catch {
       isGit = false;
+      // Git refused a folder resolveProject() takes for a linked worktree:
+      // maybe one removed with its folder still standing (an interrupted
+      // removal, or something that recreated it), no place for a new session
+      // just as when the folder is gone (#1875, #1925). Only the repository
+      // can say so: a live worktree fails here too (a timeout, ownership).
+      removedWorktree = project.isWorktree && await isRemovedFrom(project.projectRoot, cwd);
     }
-    // Every listed path is a git-verified worktree of this project; allow the
-    // file explorer to browse them even before they have any session (the
-    // in-memory allowlist from addWorktree does not survive server restarts).
-    for (const w of worktrees) allowFileRoot(w.path);
+    if (project.isTopLevel && currentWorktreePath !== null) {
+      // Every listed path is a git-verified worktree of this project; allow the
+      // file explorer to browse them even before they have any session (the
+      // in-memory allowlist from addWorktree does not survive server restarts).
+      for (const w of worktrees) allowFileRoot(w.path);
+    } else {
+      // A subdirectory keeps its own project root and file allow-list boundary:
+      // keep `isGit` for the sidebar's disabled "Open repo root" guide, but do
+      // not expose or grant file access to the enclosing repo or its worktrees.
+      worktrees = [];
+      currentWorktreePath = null;
+    }
     const previewRequested = params.get("removalPreview") === "1";
     // A failed status read must not be mistaken for a clean checkout.
     const removalPreview = previewRequested && currentWorktreePath && worktrees.some((w) => w.path === currentWorktreePath && !w.isMain)
@@ -59,6 +103,7 @@ export async function GET(req: Request) {
       isTopLevel: project.isTopLevel,
       currentWorktreePath,
       worktrees,
+      ...(removedWorktree ? { removedWorktree: true } : {}),
       removalPreview,
     }, previewRequested ? { headers: { "Cache-Control": "no-store" } } : undefined);
   } catch (error) {
@@ -80,6 +125,8 @@ export async function POST(req: Request) {
     if (!existsSync(cwd)) {
       return NextResponse.json({ error: `Directory does not exist: ${cwd}` }, { status: 400 });
     }
+    const rootDenied = await checkWorktreeRootAllowed(cwd);
+    if (rootDenied) return rootDenied;
     if (pullRequestUrl !== undefined) {
       if (typeof pullRequestUrl !== "string" || branch !== undefined) {
         throw new PullRequestWorktreeError("invalid_pr_url", "Enter a GitHub pull request URL instead of a branch.");
@@ -124,6 +171,8 @@ export async function DELETE(req: Request) {
     }
     const denied = await checkCwdAllowed(body.cwd);
     if (denied) return denied;
+    const rootDenied = await checkWorktreeRootAllowed(body.cwd);
+    if (rootDenied) return rootDenied;
 
     await removeWorktree(body.cwd, body.path, body.force === true, (path) => {
       if (hasBusyRpcSessionInWorktree(path)) throw new WorktreeBusyError("Wait for active sessions in this worktree to finish.");

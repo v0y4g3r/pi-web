@@ -21,9 +21,9 @@ interface Props {
 }
 
 const STATUS_COLORS: Record<GitCommitFile["status"], string> = {
-  added: "#4ade80",
+  added: "var(--success)",
   modified: "#f0a35e",
-  deleted: "#f87171",
+  deleted: "var(--danger)",
   renamed: "#c084fc",
   copied: "#3fbdc8",
 };
@@ -273,7 +273,7 @@ function FileDiffPane({
             style={{
               padding: "12px 16px",
               fontSize: 12,
-              color: diff.status === "error" ? "#f87171" : "var(--text-muted)",
+              color: diff.status === "error" ? "var(--danger)" : "var(--text-muted)",
             }}
           >
             {diff.status === "error" && diff.message}
@@ -297,7 +297,7 @@ export function CenteredNotice({ children, tone }: { children: ReactNode; tone?:
         padding: 24,
         textAlign: "center",
         fontSize: 12,
-        color: tone === "error" ? "#f87171" : "var(--text-muted)",
+        color: tone === "error" ? "var(--danger)" : "var(--text-muted)",
       }}
     >
       {children}

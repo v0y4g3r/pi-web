@@ -37,7 +37,7 @@ worktree 切换器决定 Pi Web 接下来使用哪个 checkout。
 Pi Web 会把 checkout 放在：
 
 ```text
-<repo>-worktrees/<branch>
+<repo>/.worktrees/<branch>
 ```
 
 例如 main checkout 是：
@@ -49,8 +49,10 @@ Pi Web 会把 checkout 放在：
 新建 `codex/worktree-help` 时，目录会是：
 
 ```text
-/Users/alex/Documents/Workspace/pi-web-worktrees/codex-worktree-help
+/Users/alex/Documents/Workspace/pi-web/.worktrees/codex-worktree-help
 ```
+
+`PI_WEB_WORKTREE_BASE_SUFFIX` 会替换追加在仓库路径后的 `/.worktrees`：设为 `-wt` 时 checkout 在仓库旁的 `<repo>-wt`，设为 `/wt` 时在仓库内的 `<repo>/wt`。未设置或空白时仍为 `/.worktrees`。同一个值也用来认出已删除 worktree 的仓库，所以在服务端已经没有的值下面建的 checkout，会作为一个独立项目分组。修改后需要重启服务；已有的 worktree 位置不变。
 
 如果这个 branch 已存在，Pi Web 会为它添加 worktree。如果 branch 不存在，Pi Web 会从当前 `HEAD` 创建这个 branch。
 

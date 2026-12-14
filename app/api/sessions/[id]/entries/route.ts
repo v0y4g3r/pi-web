@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { previewForEntry } from "@/lib/project-tree";
 import { getRpcSession } from "@/lib/rpc-manager";
 import { getSessionEntries, resolveSessionPath } from "@/lib/session-reader";
+import { shortenText } from "@/lib/text-cut";
 import type { SessionEntry, SessionEntryLabel } from "@/lib/types";
 
 /** One request's worth of folded rows; the panel expands a chain, not a transcript. */
@@ -40,7 +41,7 @@ function previewText(role: string, content: unknown): string {
     }
   }
   const flattened = text.replace(/\s+/g, " ").trim();
-  if (flattened.length > MAX_LABEL_LENGTH) return flattened.slice(0, MAX_LABEL_LENGTH) + "…";
+  if (flattened.length > MAX_LABEL_LENGTH) return shortenText(flattened, MAX_LABEL_LENGTH);
   if (flattened) return flattened;
   if (hasImage) return "[image]";
   return role === "toolResult" ? "[tool result]" : role === "assistant" ? "[assistant]" : "message";

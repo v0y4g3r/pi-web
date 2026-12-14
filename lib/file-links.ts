@@ -91,13 +91,13 @@ export interface FileLinkTarget {
 
 // `:42`, `:42:7` (line and column) or `:10-20` (a range), at the end of a path.
 const LINE_SUFFIX = /:(\d+)(?:([:-])(\d+))?$/;
-// Source anchors: `#L42`, `#L10-L20` or `#L10-20`.
+// `#L42`, `#L10-L20` or `#L10-20`.
 const LINE_FRAGMENT = /^L(\d+)(?:-L?(\d+))?$/i;
 
-function parseFileLineRange(startText: string, endText?: string): FileLineRange | undefined {
+function parseFileLineRange(startText: string, endText = startText): FileLineRange | undefined {
   const start = Number(startText);
   if (!Number.isSafeInteger(start) || start < 1) return undefined;
-  const end = endText === undefined ? start : Number(endText);
+  const end = Number(endText);
   return { start, end: Number.isSafeInteger(end) && end > start ? end : start };
 }
 
@@ -106,7 +106,7 @@ function splitLineSuffix(filePath: string): { path: string; lines?: FileLineRang
   if (!match) return { path: filePath };
   return {
     path: filePath.slice(0, match.index),
-    // A column is a place in the line, not a second line.
+    // A column names a place in the line, not another line.
     lines: parseFileLineRange(match[1], match[2] === "-" ? match[3] : undefined),
   };
 }
@@ -188,9 +188,9 @@ export function resolveLocalFileHref(
 }
 
 /**
- * A local file link's path and target. A line suffix (`:42`, `:42:7`, `:10-20`)
- * takes precedence over a source anchor (`#L42`, `#L10-L20`). A PDF's `#page=N`
- * is parsed separately.
+ * A local file link's path and target. A valid line suffix (`:42`, `:42:7`,
+ * `:10-20`) takes precedence over a source anchor (`#L42`, `#L10-L20`).
+ * A PDF's `#page=N` is parsed separately.
  */
 export function resolveLocalFileLink(
   href: string | undefined,
@@ -243,11 +243,7 @@ export function resolveLocalFileLink(
 
 const PDF_PAGE_FRAGMENT = /^page=(\d+)$/i;
 
-/**
- * Read the PDF Open Parameters page selector (`#page=12`) from a markdown href.
- *
- * Returns null when the href has no usable page fragment.
- */
+/** Read a PDF page selector (`#page=12`) from a Markdown href. */
 export function parsePdfPageFragment(href: string | undefined): number | null {
   if (!href) return null;
   const match = PDF_PAGE_FRAGMENT.exec(hrefFragment(href));

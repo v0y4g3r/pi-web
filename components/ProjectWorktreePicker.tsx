@@ -18,7 +18,7 @@ import { projectNameOf } from "@/lib/session-tree";
 import { ActivitySummary } from "./SessionTree";
 import { SidebarMenu, type SidebarMenuAnchor, type SidebarMenuItem } from "./SidebarMenu";
 import { BranchIcon, ChevronIcon, FolderIcon, FolderPlusIcon, PlusIcon, TrashIcon } from "./SidebarIcons";
-import { WorktreeCreateForm, type WorktreeCreateMode } from "./WorktreeCreateForm";
+import { WorktreeCreateForm } from "./WorktreeCreateForm";
 import { errorMessage } from "@/lib/errors";
 
 /** The picker's two controls. A pick names the one it came from. */
@@ -36,7 +36,7 @@ export interface ProjectWorktreePickerHandle {
 }
 
 type MenuBody =
-  | { kind: "create"; mode: WorktreeCreateMode; busy: boolean; error: string | null }
+  | { kind: "create"; busy: boolean; error: string | null }
   /** A removal that needs an answer: a checkout with changes (force?), or one that failed. */
   | { kind: "remove"; worktree: WorktreeChoice; dirty: boolean; busy: boolean; error: string | null };
 
@@ -302,7 +302,7 @@ export function ProjectWorktreePicker({
     setMenu((state) => (state?.kind === "worktree" ? { ...state, id, body, removing: false } : state));
   };
 
-  const showCreateForm = (mode: WorktreeCreateMode) => showBody({ kind: "create", mode, busy: false, error: null });
+  const showCreateForm = () => showBody({ kind: "create", busy: false, error: null });
 
   const createWorktree = async (source: WorktreeCreateSource) => {
     const state = menuRef.current;
@@ -450,7 +450,7 @@ export function ProjectWorktreePicker({
       icon: <PlusIcon size={13} />,
       onSelect: ({ keepOpen }) => {
         keepOpen();
-        showCreateForm("branch");
+        showCreateForm();
       },
     };
     // In the desktop Files menu the last checkout row already draws this line.
@@ -463,11 +463,9 @@ export function ProjectWorktreePicker({
   const body = menu?.kind === "worktree" ? menu.body : null;
   const createForm = body?.kind === "create" ? (
     <WorktreeCreateForm
-      mode={body.mode}
       busy={body.busy}
       error={body.error}
       showCancel={classic}
-      onChangeMode={showCreateForm}
       onCreate={(source) => { void createWorktree(source); }}
       onCancel={() => showBody(null)}
     />
@@ -599,7 +597,7 @@ export function ProjectWorktreePicker({
         fitLabels={inline && menu?.kind === "worktree"}
         classic={classic}
         footer={menuFooter}
-        focusKey={!body ? "list" : body.kind === "create" ? body.mode : `remove:${body.dirty}`}
+        focusKey={!body ? "list" : body.kind === "create" ? "create" : `remove:${body.dirty}`}
       >
         {menuBody}
       </SidebarMenu>

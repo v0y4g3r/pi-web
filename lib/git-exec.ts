@@ -1,7 +1,7 @@
 import { execFile } from "child_process";
 import path from "path";
 import { promisify } from "util";
-import { projectGitEnvironment } from "./git-environment";
+import { projectGitEnvironment, readOnlyGitEnvironment } from "./git-environment";
 
 const execFileAsync = promisify(execFile);
 
@@ -30,10 +30,25 @@ export async function runGit(
   return stdout;
 }
 
-export async function findRepositoryRoot(cwd: string): Promise<string | null> {
+export async function runReadOnlyGit(
+  cwd: string,
+  args: readonly string[],
+  { maxBuffer = GIT_MAX_BUFFER, signal }: { maxBuffer?: number; signal?: AbortSignal } = {},
+): Promise<string> {
+  // Disabling optional locks doesn't stop git diff from refreshing the index.
+  const { stdout } = await execFileAsync("git", ["-C", cwd, "-c", "diff.autoRefreshIndex=false", ...args], {
+    timeout: GIT_TIMEOUT_MS,
+    env: readOnlyGitEnvironment(),
+    maxBuffer,
+    signal,
+  });
+  return stdout;
+}
+
+export async function findRepositoryRoot(cwd: string, signal?: AbortSignal): Promise<string | null> {
   try {
     // Only the trailing newline: the path itself may end in a space (#1667).
-    return (await runGit(cwd, ["rev-parse", "--show-toplevel"])).replace(/\r?\n$/, "") || null;
+    return (await runReadOnlyGit(cwd, ["rev-parse", "--show-toplevel"], { signal })).replace(/\r?\n$/, "") || null;
   } catch {
     return null;
   }

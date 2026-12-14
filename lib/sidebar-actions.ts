@@ -14,6 +14,7 @@
  * group's "Delete all sessions", with `fetch` passed in.
  */
 
+import type { MessageKey } from "./i18n/types";
 import { projectNameOf, type SidebarFamilyStatus, type SidebarProject, type SidebarRow } from "./session-tree";
 import type { SessionUiStateRequest } from "./session-ui-state-shared";
 import { errorMessage } from "./errors";
@@ -104,7 +105,7 @@ export function projectRenameRequest(
  * message key and its parameters: a known refusal says why in the user's
  * language, anything else shows the server's error.
  */
-export function forkFailureMessage(code: string | undefined, error: string): { key: string; params?: { error: string } } {
+export function forkFailureMessage(code: string | undefined, error: string): { key: MessageKey; params?: { error: string } } {
   switch (code) {
     case "not_found": return { key: "sidebar.forkNotFound" };
     case "unsaved": return { key: "sidebar.forkUnsaved" };
@@ -120,7 +121,7 @@ export function forkFailureMessage(code: string | undefined, error: string): { k
 export function worktreeCreateFailure(
   data: { error?: string; code?: string; branch?: string | null; worktreePath?: string },
   status: number,
-): { key: string; params?: { branch?: string; path: string } } | { error: string } {
+): { key: MessageKey; params?: { branch?: string; path: string } } | { error: string } {
   const path = data.worktreePath;
   switch (data.code) {
     case "invalid_pr_url": return { key: "sidebar.invalidPullRequestUrl" };

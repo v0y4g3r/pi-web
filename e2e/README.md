@@ -53,6 +53,11 @@ Coverage:
   General › File browser brings back the Sessions | Files tabs and returns,
   without remounting the file tree (its file search keeps its query).
 - Unknown sessions and paths outside the fixture project are rejected.
+- Settings › General's theme swatches (`themes.mjs`, a desktop and two phone
+  widths, each in its own context): every theme applies its palette, class and
+  `color-scheme`, is stored, and its name fits its swatch. The desktop run also
+  checks each palette's text contrast (WCAG AA), a reload keeping the choice,
+  System following the browser's scheme, and the arrow keys.
 - Sidebar sessions open in browser tabs (`session-navigation.mjs`, desktop
   Chromium, one context so tabs share storage): a plain click and Enter
   select in place without a page load; Ctrl+click, middle-click and the row
@@ -82,7 +87,8 @@ Coverage:
   list of dirty files, keeps removal disabled until Force delete is checked,
   and clears removal when force is revoked. Bulk archive force-removes a dirty
   checkout only after both boxes are checked, preserves the branch and session
-  history, and Undo does not recreate the checkout.
+  history, and Undo does not recreate the checkout. A clean checkout with an
+  initialized submodule also requires both boxes, with no changed-files list.
 - Ctrl+B opens or focuses Sessions, and hides the sidebar when the list has
   focus. Up/Down moves focus without navigating; Enter opens the session
   in place, dismisses the mobile drawer and puts the caret in its composer.
@@ -118,8 +124,8 @@ Coverage:
   its tab), and opens only that chat's model picker.
 - The model picker, with a synthetic catalog: on a phone, a simulated keyboard
   (visual viewport shrink, pan, a late height with no event) keeps the same
-  filter focused and the list in the visible viewport. Native phone keyboards
-  still need real-device verification.
+  filter focused and the list in the visible viewport, sideways pan included.
+  Native phone keyboards and iOS auto-zoom still need real-device verification.
 - Settings › Models drags a custom provider's models within it (never into
   another provider) and moves them with Alt+↑/↓, keeps the moved row focused,
   keeps the selected model open and its row mounted while it is edited, sorts
@@ -133,6 +139,9 @@ Coverage:
   `pointerup` show and dismiss the quote toolbar, and Ask uses the latest range
   even if it clears before the tap completes (`quote-selection.mjs`). The
   browser's native Android menu still needs device testing.
+
+- Text typed at full speed reaches the composer with no character lost
+  (`composer-focus.mjs`).
 - A local extension checks dialog keyboard navigation, Esc cancellation,
   collapse/expand draft preservation, countdown display, server-side expiry,
   and that `setEditorText` replaces the composer's draft while `pasteToEditor`
@@ -140,7 +149,17 @@ Coverage:
 - A session whose folder is gone shows the "Project folder not found" banner
   with Fork into another folder…; the directory picker's choice forks it there
   (pi 1.5.2's Fork), the copy opens with the refused prompt still in its
-  composer, and the source stays (`missing-cwd-fork.mjs`, 1280 and 390px).
+  composer, and the source stays (`missing-cwd-fork.mjs`, 1280 and 390px). A
+  chat in a removed worktree, whose models load from its repository, shows the
+  banner too, before any prompt.
+- A new session never starts in a folder the sidebar knows is gone
+  (`missing-cwd-new-session.mjs`, 1280 and 390px): from a removed
+  `<repo>-worktrees/` worktree's session, New starts in the repository at
+  once; from a removed plain project folder's session, New (its tooltip says
+  the folder is gone), the project's "+" and Ctrl+Alt+N open "Select
+  directory". Cancel keeps the session selected and gives focus back; the
+  chosen folder gets the fresh composer. Another project's "+" and New in a
+  folder that exists start at once. No session is created.
 - The production assistant header keeps its height and numeric columns when streaming metrics appear, update and disappear. Static component renders cover digit boundaries with proportional and monospace fonts, without a live model. Run this check alone with `node e2e/streaming-metrics.mjs` (1280, 390 and 320px).
 
 Model prompts, live model streaming, and agent execution are outside this suite.

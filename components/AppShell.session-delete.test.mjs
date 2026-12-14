@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
+import { panelTabAfterClosing } from "../lib/panel-tab-order.ts";
 
 const source = await readFile(new URL("./AppShell.tsx", import.meta.url), "utf8");
 
@@ -41,12 +42,6 @@ function runHandleSessionDeleted(capturedSelectedSession, active) {
     setSelectedSession: (value) => { state.setSelectedSession.push(value); },
     setNewSessionCwd: (value) => { state.setNewSessionCwd.push(value); },
     setSessionKey: (fn) => { state.sessionKey = fn(state.sessionKey); },
-    setBranchTree() {},
-    setBranchActiveLeafId() {},
-    setBranchSwitchLocked() {},
-    setSystemPrompt() {},
-    setSystemTools() {},
-    setSystemInfoLoading() {},
     setActiveTopPanel() {},
     useCallback: (callback) => callback,
   });
@@ -118,11 +113,8 @@ test("a successful member deletion clears the subtree and returns to the main ag
       deleteSessionMember: async () => response,
       translate: (key) => key,
       clearDraft: (id) => cleared.push(id),
-      agentTabs: tabs,
-      fileTabs: [],
-      terminalTabs: [],
-      gitTabOpen: false,
-      lastAgentTabId: (tabs) => `agent:${tabs.at(-1).sessionId}`,
+      panelStripIds: tabs.map(({ sessionId }) => `agent:${sessionId}`),
+      panelTabAfterClosing,
       setAgentTabs: (update) => { tabs = update(tabs); },
       setActiveFileTabId: (update) => { activeTab = update(activeTab); },
       setRightPanelOpen() {},

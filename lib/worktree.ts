@@ -1,7 +1,7 @@
 import { execFile } from "child_process";
 import { existsSync, mkdirSync, readFileSync, realpath, realpathSync, rmdirSync } from "fs";
-import { access } from "fs/promises";
-import { basename, dirname, join, resolve } from "path";
+import { access, lstat, stat } from "fs/promises";
+import { basename, dirname, join, normalize, resolve } from "path";
 import { promisify } from "util";
 import { allowFileRoot } from "./allowed-roots";
 import { projectGitEnvironment } from "./git-environment";
@@ -167,6 +167,14 @@ function checkInferredRepo(repoRoot: string): Promise<string | null> {
   return task;
 }
 
+// A repository's worktree folder is its own path plus this; `removedWorktreeRepo()` strips it back.
+const DEFAULT_WORKTREE_BASE_SUFFIX = "/.worktrees";
+
+/** `PI_WEB_WORKTREE_BASE_SUFFIX`; blank falls back to the default. */
+function worktreeBaseSuffix(): string {
+  return process.env.PI_WEB_WORKTREE_BASE_SUFFIX?.trim() || DEFAULT_WORKTREE_BASE_SUFFIX;
+}
+
 async function inferRemovedWorktreeAsync(cwd: string): Promise<ProjectInfo | null> {
   const repoRoot = removedWorktreeRepo(cwd);
   const projectRoot = repoRoot && await checkInferredRepo(repoRoot);
@@ -174,8 +182,12 @@ async function inferRemovedWorktreeAsync(cwd: string): Promise<ProjectInfo | nul
 }
 
 function removedWorktreeRepo(cwd: string): string | null {
+  // Spelled as `resolveWorktreeBaseDir()` resolves it: the platform's separators
+  // (`/wt` is `\wt` on Windows) and no trailing one.
+  const suffix = normalize(worktreeBaseSuffix()).replace(/[\\/]+$/, "");
   const parent = dirname(cwd);
-  if (basename(parent) === ".worktrees") return dirname(parent);
+  if (suffix && parent.endsWith(suffix)) return parent.slice(0, -suffix.length) || null;
+  // Checkouts made before the folder moved inside the repository still group back.
   return parent.endsWith("-worktrees") ? parent.slice(0, -"-worktrees".length) || null : null;
 }
 
@@ -189,8 +201,8 @@ function removedWorktreeRepo(cwd: string): string | null {
  * Inference is by those naming conventions and a sibling that is a repository
  * (`<repoRoot>/.git`, or a bare clone), never by `git worktree list`: `git worktree remove`
  * deletes the directory *and* its admin entry, so nothing survives to ask. It names one
- * folder and nothing else — the parent of the cwd with a `-worktrees` suffix stripped,
- * or the grandparent through a `.worktrees` entry.
+ * folder and nothing else — the parent of the cwd with `PI_WEB_WORKTREE_BASE_SUFFIX` stripped,
+ * or a legacy sibling with `-worktrees` stripped.
  * `/api/models`, which answers *for* such a cwd, takes the repo as just another cwd and
  * re-checks it against the allowed roots itself. `resolveProject()` asks the same
  * question without blocking (`inferRemovedWorktreeAsync()`).
@@ -295,8 +307,14 @@ async function resolveProjectUncached(cwd: string): Promise<ProjectInfo> {
   } catch (error) {
     // A transient failure propagates so resolveProject keeps it out of the
     // cache; whatever git itself answered is this folder's identity for now.
+    // A checkout still standing after an interrupted `git worktree remove`
+    // (its `.git` file deleted, or pointing at the admin dir git already
+    // removed) is the same worktree as one whose folder is gone, and groups
+    // back the same way. A `.git` directory is a repository of its own, never
+    // a linked worktree, however git refused it (dubious ownership, damage).
     if (isTransientGitError(error)) throw error;
-    info = projectFallback(cwd);
+    const ownRepository = await lstat(join(cwd, ".git")).then((s) => s.isDirectory(), () => false);
+    info = (ownRepository ? null : await inferRemovedWorktreeAsync(cwd)) ?? projectFallback(cwd);
   }
 
   return info;
@@ -383,19 +401,77 @@ export function findCurrentWorktreePath(worktrees: readonly WorktreeInfo[], cwd:
 export interface WorktreeRemovalPreview {
   paths: string[];
   total: number;
+  /** Git can require force for submodule data even with no status entries. */
+  hasSubmoduleState: boolean;
 }
 
 const MAX_REMOVAL_PREVIEW_PATHS = 250;
 
-/** Names only: the archive dialog does not need stat or diff data. */
+async function statIfPresent(path: string) {
+  try {
+    return await stat(path);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== "ENOENT" && code !== "ENOTDIR") throw error;
+    return undefined;
+  }
+}
+
+async function hasWorktreeSubmoduleState(worktreePath: string): Promise<boolean> {
+  // Git checks this checkout's admin dir, not the shared repo's. It can remain after deinit.
+  const gitDir = toNativePath((await runGit(worktreePath, ["rev-parse", "--absolute-git-dir"])).replace(/\r?\n$/, ""));
+  if ((await statIfPresent(join(gitDir, "modules")))?.isDirectory()) return true;
+
+  // Before absorption of submodule git dirs, a populated gitlink can have its own .git.
+  const index = await runGit(worktreePath, ["-c", "core.fsmonitor=false", "ls-files", "--stage", "-z"]);
+  for (const entry of index.split("\0")) {
+    if (!entry.startsWith("160000 ")) continue;
+    const modulePath = entry.slice(entry.indexOf("\t") + 1);
+    const marker = await statIfPresent(join(worktreePath, modulePath, ".git"));
+    if (marker?.isDirectory() || marker?.isFile()) return true;
+  }
+  return false;
+}
+
+/** List local changes and account for Git's separate submodule removal guard. */
 export async function readWorktreeRemovalPreview(worktreePath: string): Promise<WorktreeRemovalPreview> {
-  const output = await runGit(worktreePath, [
-    "--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z",
-    "--untracked-files=all", "--ignore-submodules=none", "--no-renames",
+  const [output, hasSubmoduleState] = await Promise.all([
+    runGit(worktreePath, [
+      "--no-optional-locks", "-c", "core.fsmonitor=false", "status", "--porcelain=v1", "-z",
+      "--untracked-files=all", "--ignore-submodules=none", "--no-renames",
+    ]),
+    hasWorktreeSubmoduleState(worktreePath),
   ]);
   // A staged deletion and an untracked replacement can name the same path.
   const paths = [...new Set(parseGitPorcelainV1(output).map(({ path }) => path))];
-  return { paths: paths.slice(0, MAX_REMOVAL_PREVIEW_PATHS), total: paths.length };
+  return { paths: paths.slice(0, MAX_REMOVAL_PREVIEW_PATHS), total: paths.length, hasSubmoduleState };
+}
+
+/**
+ * Whether `cwd` is a repository root (main checkout, bare clone, or `.bare`
+ * project root) or a linked worktree's top-level directory, rather than a
+ * subdirectory inside a repository. Returns `null` when `cwd` is outside a
+ * Git repository (or Git refuses it).
+ */
+export async function isWorktreeRoot(cwd: string): Promise<boolean | null> {
+  let repoRoot: string;
+  try {
+    repoRoot = await getRepoRoot(cwd);
+  } catch {
+    return null;
+  }
+  const realCwd = await realPathOrSelfAsync(cwd);
+  if (samePath(repoRoot, realCwd)) return true;
+  try {
+    return findCurrentWorktreePath(await listWorktrees(cwd), realCwd) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** The base folder for a repository's linked checkouts. */
+export function resolveWorktreeBaseDir(repoRoot: string): string {
+  return resolve(`${resolve(repoRoot)}${worktreeBaseSuffix()}`);
 }
 
 function sanitizeBranchForDir(branch: string): string {
@@ -428,7 +504,7 @@ export async function addWorktree(cwd: string, branch: string): Promise<{ path: 
   // Missing entries too: a deleted folder's entry still holds the branch.
   const holder = (await listRegisteredWorktrees(repoRoot)).find((worktree) => worktree.branch === trimmed);
   if (holder) throw new WorktreeBranchInUseError(trimmed, holder.path, holder.missing);
-  const baseDir = resolve(repoRoot, ".worktrees");
+  const baseDir = resolveWorktreeBaseDir(repoRoot);
   const worktreePath = join(baseDir, dirName);
   if (existsSync(worktreePath)) {
     throw new Error(`Directory already exists: ${worktreePath}`);
@@ -475,9 +551,9 @@ export async function addWorktree(cwd: string, branch: string): Promise<{ path: 
 }
 
 function reservePullRequestCheckout(repoRoot: string, directory: string): string {
-  const baseDir = join(repoRoot, ".worktrees");
+  const baseDir = resolveWorktreeBaseDir(repoRoot);
   mkdirSync(baseDir, { recursive: true });
-  if (!samePath(realpathSync(baseDir), baseDir)) throw new Error(".worktrees must be a directory inside the repository, not a link.");
+  if (!samePath(realpathSync(baseDir), baseDir)) throw new Error("The worktree folder must be a real folder, not a link.");
   const path = join(baseDir, directory);
   try {
     // Git accepts an empty destination; reserve it so concurrent requests cannot own the same path.

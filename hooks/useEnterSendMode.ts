@@ -1,25 +1,36 @@
+import { useIsMobile } from "./useIsMobile";
 import { createStoredChoice } from "./useStoredChoice";
 
 export type EnterSendMode = "enter" | "ctrlEnter" | "altEnter";
 
+/** The Send key chosen in Settings on this browser, or `unset`: then the device decides. */
+export type EnterSendChoice = EnterSendMode | "unset";
+
 export const ENTER_SEND_MODE_STORAGE_KEY = "pi-enter-send-mode";
-export const ENTER_SEND_MODE_DEFAULT: EnterSendMode = "enter";
 
-/** A stored value, or the default for anything this build does not know. */
-export function parseEnterSendMode(raw: string | null): EnterSendMode {
-  return raw === "ctrlEnter" || raw === "altEnter" ? raw : ENTER_SEND_MODE_DEFAULT;
-}
-
-const mode = createStoredChoice<EnterSendMode>(
+const choice = createStoredChoice<EnterSendChoice>(
   ENTER_SEND_MODE_STORAGE_KEY,
-  parseEnterSendMode,
-  ENTER_SEND_MODE_DEFAULT,
+  (raw) => (raw === "enter" || raw === "ctrlEnter" || raw === "altEnter" ? raw : "unset"),
+  "unset",
 );
 
-export function setEnterSendMode(next: EnterSendMode): void {
-  mode.set(next);
+/**
+ * The send shortcut in effect: the choice made on this browser, else Enter on
+ * a desktop keyboard and Ctrl/Cmd+Enter on a phone, whose Enter key is its
+ * only way to break a line (the Send button sends there).
+ */
+export function effectiveEnterSendMode(stored: EnterSendChoice, isMobile: boolean): EnterSendMode {
+  if (stored !== "unset") return stored;
+  return isMobile ? "ctrlEnter" : "enter";
 }
 
+export function setEnterSendMode(next: EnterSendMode): void {
+  choice.set(next);
+}
+
+/** The send shortcut in effect, which the composer uses and Settings shows as selected. */
 export function useEnterSendMode(): EnterSendMode {
-  return mode.use();
+  const stored = choice.use();
+  const isMobile = useIsMobile();
+  return effectiveEnterSendMode(stored, isMobile);
 }
