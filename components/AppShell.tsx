@@ -385,6 +385,8 @@ export function AppShell() {
   }, [reclampRightPanelWidth, reclampSidebarWidth, rightPanelOpen]);
   const chatInputRef = useRef<ChatInputHandle | null>(null);
   const panelChatInputRef = useRef<ChatInputHandle | null>(null);
+  // A side chat the shortcut just opened: its composer takes the caret when it renders.
+  const [panelComposerFocus, setPanelComposerFocus] = useState<string | null>(null);
   const [composerFocusRequest, setComposerFocusRequest] = useState<{ sessionId: string; from: HTMLElement } | null>(null);
   const composerFocusPending = composerFocusRequest !== null && composerFocusRequest.sessionId === selectedSession?.id;
   useEffect(() => {
@@ -1647,6 +1649,18 @@ export function AppShell() {
     requestAnimationFrame(() => focusIfLost(document, selectedRightPanelTab(rightPanelResizer.panelRef.current)));
   };
 
+  // The caret goes where the shortcut asked, once that chat's composer renders; a dialog
+  // keeps it, as the page-load focus rule does.
+  const focusPanelComposer = useCallback((input: ChatInputHandle | null) => {
+    if (!input || document.querySelector('[aria-modal="true"]')) return;
+    setPanelComposerFocus(null);
+    input.focus();
+  }, []);
+  // A request dies with its tab: closing it must not move the caret when it reopens.
+  useEffect(() => {
+    if (panelComposerFocus && !agentTabs.some((tab) => tab.sessionId === panelComposerFocus)) setPanelComposerFocus(null);
+  }, [agentTabs, panelComposerFocus]);
+
   // A side chat's tab belongs to its parent's panel: opened here while the main
   // chat shows that family, else saved with the parent, where the restore effect
   // above finds it as the parent arrives. False when it waits there.
@@ -1681,7 +1695,7 @@ export function AppShell() {
   // its composer when the command carried a prompt, and refresh the list so
   // the family's badge folds the new member in. A fork that landed after the
   // main chat moved on leaves its tab with its own session.
-  const handleSideSession = useCallback((session: SessionInfo, prompt: string | null, draft?: string) => {
+  const handleSideSession = useCallback((session: SessionInfo, prompt: string | null, draft?: string, options?: { focus?: boolean }) => {
     if (prompt) setSideChatPrompts((prev) => ({ ...prev, [session.id]: prompt }));
     else if (draft) {
       // Quote in side chat: the tab opens with the quote already typed, not
@@ -1690,6 +1704,7 @@ export function AppShell() {
       setDraft(session.id, { value: draft, images: [] });
     }
     setSessionCatalog((prev) => [session, ...prev.filter((item) => item.id !== session.id)]);
+    if (options?.focus) setPanelComposerFocus(session.id);
     openSideChatTab(session, translate("agentSwitcher.sideChat"));
     setRefreshKey((key) => key + 1);
   }, [openSideChatTab, translate]);
@@ -3493,6 +3508,7 @@ export function AppShell() {
               key={activeAgentTab.sessionId}
               sessionId={activeAgentTab.sessionId}
               chatInputRef={panelChatInputRef}
+              onComposerReady={panelComposerFocus === activeAgentTab.sessionId ? focusPanelComposer : undefined}
               onSessionEnded={handleSessionEnded}
               running={runningSessionIds.has(activeAgentTab.sessionId)}
               initialPrompt={sideChatPrompts[activeAgentTab.sessionId]}

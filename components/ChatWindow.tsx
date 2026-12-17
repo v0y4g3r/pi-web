@@ -514,10 +514,11 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   }, [forkIntoCwd]);
 
   // The composer's Side chat button restores its draft on refusal; the shortcut never takes it.
-  const openSideChat = useCallback(async (prompt: string | null) => {
+  // The shortcut also asks for the caret in the new chat once its composer renders.
+  const openSideChat = useCallback(async (prompt: string | null, focus = false) => {
     let refusal: string | null;
     try {
-      refusal = await startSideChat(prompt);
+      refusal = await startSideChat(prompt, undefined, undefined, focus ? { focus } : {});
     } catch (error) {
       refusal = errorMessage(error);
     }
@@ -534,7 +535,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       if (event.target instanceof Element && event.target.closest('#file-panel, [role="menu"], [role="listbox"]')) return;
       if (document.querySelector('[aria-modal="true"]') || scrollContainerRef.current?.closest("[inert]")) return;
       event.preventDefault();
-      if (!event.repeat) void openSideChat(null);
+      if (!event.repeat) void openSideChat(null, true);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

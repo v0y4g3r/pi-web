@@ -37,6 +37,13 @@ export async function checkNewSideChatShortcut(page, { base, sessionId }) {
 
     await panel.getByRole("tab", { name: "Side chat", selected: true }).waitFor();
     await panel.getByText("Active branch answer", { exact: true }).waitFor();
+    // The caret is in the new chat's composer, not the parent's.
+    await sideComposer.evaluate((element) => element === document.activeElement).then((focused) => {
+      assert.ok(focused, "the shortcut hands the caret to the new side chat");
+    });
+    await sideComposer.fill("Typed straight away");
+    assert.equal(await sideComposer.inputValue(), "Typed straight away");
+    await sideComposer.fill("");
     assert.equal(await sideComposer.inputValue(), "");
     assert.equal(await mainComposer.inputValue(), draft);
     assert.equal(new URL(page.url()).searchParams.get("session"), sessionId);

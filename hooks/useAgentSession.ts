@@ -203,8 +203,9 @@ export interface UseAgentSessionOptions {
   /** A fork to open. `session` is its row when it may belong to another project (a fork into another folder). */
   onSessionForked?: (newSessionId: string, session?: SessionInfo) => void;
   /** `/side`: a side chat was forked from this session; open its tab. The
-   *  prompt argument, if any, seeds the new chat's composer. */
-  onSideSession?: (session: SessionInfo, prompt: string | null, draft?: string) => void;
+   *  prompt argument, if any, seeds the new chat's composer; `focus` asks the
+   *  page to put the caret in it once it renders (the new-side-chat shortcut). */
+  onSideSession?: (session: SessionInfo, prompt: string | null, draft?: string, options?: { focus?: boolean }) => void;
   modelsRefreshKey?: number;
   chatInputRef?: React.RefObject<ChatInputHandle | null>;
   onBranchDataChange?: (tree: SessionTreeNode[], activeLeafId: string | null, onLeafChange: (leafId: string | null) => void, locked: boolean) => void;
@@ -2190,7 +2191,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
    * popover. `prompt` is its first message, `name` what to call it instead of that
    * message's first line. Answers the refusal to show, or null.
    */
-  const startSideChat = useCallback(async (prompt: string | null, name?: string, draft?: string): Promise<string | null> => {
+  const startSideChat = useCallback(async (
+    prompt: string | null,
+    name?: string,
+    draft?: string,
+    options: { focus?: boolean } = {},
+  ): Promise<string | null> => {
     // The route refuses these too; a tab has nowhere to open another tab from.
     const relationKind = opts.session?.relation?.kind;
     if (relationKind === "side" || relationKind === "subagent") return translate(SIDE_REFUSAL_MESSAGES[relationKind]);
@@ -2202,7 +2208,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     if ("error" in result) return result.error;
     // No prompt but a draft (Quote in side chat): the tab opens with it typed,
     // never sent, so the model can be picked before the first send.
-    onSideSession?.(result.session, prompt, prompt ? undefined : draft);
+    onSideSession?.(result.session, prompt, prompt ? undefined : draft, options);
     return null;
   }, [onSideSession, opts.session?.relation?.kind, translate]);
 
