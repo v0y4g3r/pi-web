@@ -50,13 +50,17 @@ type StatusCell =
 /** What a field is, which decides where it sits and what emoji names it on a wide screen. */
 export type SessionFooterFieldKind = "worktree" | "branch" | "title";
 
-const FIELD_EMOJI: Record<SessionFooterFieldKind, string> = { worktree: "🌳", branch: "🌿", title: "💬" };
+// A branch has no emoji: its state marker stands in front of the name instead, and says
+// more than a leaf could.
+const FIELD_EMOJI: Partial<Record<SessionFooterFieldKind, string>> = { worktree: "🌳", title: "💬" };
 
 /** Where the session runs and what a click on each part copies. */
 export interface SessionFooterInfo {
   /** The checkout the session runs in: a linked worktree's path, else its project directory. */
   worktree: string;
   branch?: string;
+  /** The branch's distance from its upstream and whether anything is uncommitted. */
+  branchBadges?: SessionFooterBadge[];
   title?: string;
   sessionId: string;
 }
@@ -68,10 +72,21 @@ export interface SessionFooterLabels {
   copied: string;
 }
 
+/** The branch cell's state marker: its text, the tone that colours it and its full story. */
+export interface SessionFooterBadge {
+  text: string;
+  tone: "dirty" | "diverged" | "ahead" | "behind" | "synced" | "local";
+  title: string;
+}
+
 export interface SessionFooterField {
   kind: SessionFooterFieldKind;
   text: string;
   copy: { value: string; label: string; copiedLabel: string };
+  /** The cell's state markers (the branch cell's distance from its upstream). */
+  badges?: SessionFooterBadge[];
+  /** A branch reads "state name": what it is relative to the remote comes first. */
+  badgesFirst?: boolean;
 }
 
 function singleLine(text: string): string {
@@ -84,13 +99,21 @@ function singleLine(text: string): string {
  * takes one; the path and branch copy as they show.
  */
 export function sessionFooterFields(info: SessionFooterInfo, labels: SessionFooterLabels): SessionFooterField[] {
-  const field = (kind: SessionFooterFieldKind, value: string | undefined, label: string, copyValue = value): SessionFooterField[] => {
+  const field = (
+    kind: SessionFooterFieldKind,
+    value: string | undefined,
+    label: string,
+    copyValue = value,
+    badges?: SessionFooterBadge[],
+  ): SessionFooterField[] => {
     const text = value === undefined ? "" : singleLine(value);
-    return text.trim() ? [{ kind, text, copy: { value: copyValue ?? text, label, copiedLabel: labels.copied } }] : [];
+    return text.trim() ? [{ kind, text, copy: { value: copyValue ?? text, label, copiedLabel: labels.copied }, ...(badges?.length ? { badges } : {}) }] : [];
   };
   return [
     ...field("worktree", info.worktree, labels.copyWorktree),
-    ...field("branch", info.branch, labels.copyBranch),
+    ...field("branch", info.branch, labels.copyBranch, info.branch, info.branchBadges).map((entry) => (
+      entry.badges?.length ? { ...entry, badgesFirst: true } : entry
+    )),
     ...field("title", info.title, labels.copyTitle, info.sessionId),
   ];
 }
@@ -134,16 +157,29 @@ function sessionFooterCells(
 function FooterField({ field }: { field: SessionFooterField }) {
   const { copiedValue, copy } = useCopiedValue();
   const copied = copiedValue !== null;
+  const emoji = FIELD_EMOJI[field.kind];
+  const badges = field.badges?.map((badge, index) => (
+    <span
+      key={index}
+      className={`extension-status-badge is-${badge.tone}${field.badgesFirst ? " is-leading" : ""}`}
+      title={badge.title}
+      aria-hidden="true"
+    >
+      {badge.text}
+    </span>
+  ));
   return (
     <button
       type="button"
       className={`extension-status-item extension-status-field${copied ? " is-copied" : ""}`}
       title={copied ? field.copy.copiedLabel : field.copy.label}
-      aria-label={`${field.copy.label}: ${field.text}`}
+      aria-label={`${field.copy.label}: ${field.text}${field.badges?.length ? ` — ${field.badges.map((badge) => badge.title).join(" · ")}` : ""}`}
       onClick={() => copy(field.copy.value)}
     >
-      <FooterEmoji emoji={FIELD_EMOJI[field.kind]} />
+      {emoji && <FooterEmoji emoji={emoji} />}
+      {field.badgesFirst && badges}
       {field.text}
+      {!field.badgesFirst && badges}
     </button>
   );
 }
@@ -246,7 +282,11 @@ export function ExtensionStatusBar({
 
   const hasCommands = cells.some((cell) => cell.kind === "command");
   const plainStatusLine = cells
-    .map((cell) => cell.kind === "command" ? cell.label : cell.kind === "field" ? cell.field.text : stripAnsi(cell.text))
+    .map((cell) => cell.kind === "command" ? cell.label
+      : cell.kind === "field" ? (cell.field.badgesFirst
+        ? [...(cell.field.badges ?? []).map((badge) => badge.text), cell.field.text]
+        : [cell.field.text, ...(cell.field.badges ?? []).map((badge) => badge.text)]).join(" ")
+      : stripAnsi(cell.text))
     .join(" ");
 
   const statusLine = cells.length > 0 ? (

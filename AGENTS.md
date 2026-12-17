@@ -75,6 +75,7 @@ app/api/
   file-index/route.ts              GET file list for @-mentions
   file-index/browse/route.ts       GET ?cwd=&path= one directory's file and folder names for the @ menu, under the typed prefix | reply { entries, truncated }
   git/status/route.ts              GET changed files for a cwd
+  git/branch/route.ts              GET ?cwd= branch, upstream distance (ahead/behind) and uncommitted state, for the chat footer
   git/diff/route.ts                GET diff of one changed file
   git/log/route.ts                 GET ?cwd=&limit=&skip=&scope=current|all|branch&branch= commit history + branches
   git/commit/route.ts              GET ?cwd=&sha= one commit's metadata and changed files

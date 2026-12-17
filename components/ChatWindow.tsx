@@ -47,7 +47,9 @@ import { getUserMessageDraftImages, getUserMessageText } from "@/lib/composer-im
 import { DirectoryPicker } from "./DirectoryPicker";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { QuoteSelectionPopover } from "./QuoteSelectionPopover";
-import { ExtensionHeader, ExtensionStatusBar, sessionFooterFields } from "./ExtensionStatusBar";
+import { ExtensionHeader, ExtensionStatusBar, sessionFooterFields, type SessionFooterBadge } from "./ExtensionStatusBar";
+import { useGitBranchStatus } from "@/hooks/useGitBranchStatus";
+import { branchStateShape, type GitBranchStatus } from "@/lib/git-branch-status";
 import { AnsiText } from "./AnsiText";
 import { TerminalExtraKeys, useTerminalExtraKeysVisible, useTerminalModifiers } from "./TerminalExtraKeys";
 import { CustomUiKeyInput } from "./CustomUiKeyInput";
@@ -89,6 +91,23 @@ import {
 import { errorMessage } from "@/lib/errors";
 import { WebCardContext, type WebCardContextValue } from "@/components/web-card-context";
 import { useWebCards } from "@/hooks/useWebCards";
+
+/**
+ * The branch cell's one badge. The footer is read at a glance, so the marker carries the
+ * state and the tooltip spells it out; a checkout with no upstream says only that.
+ */
+function branchBadges(status: GitBranchStatus, t: Translate): SessionFooterBadge[] {
+  if (!status.isGitRepository) return [];
+  const upstream = status.upstream ?? status.branch ?? "";
+  const parts: string[] = [];
+  if (status.dirty) parts.push(t("git.branchDirty"));
+  if (status.ahead > 0) parts.push(t("git.branchAhead", { count: status.ahead, upstream }));
+  if (status.behind > 0) parts.push(t("git.branchBehind", { count: status.behind, upstream }));
+  if (!status.upstream && !status.detached) parts.push(t("git.branchLocalOnly"));
+  if (parts.length === 0) parts.push(t("git.branchSynced", { upstream }));
+  const shape = branchStateShape(status);
+  return [{ text: shape.marker, tone: shape.tone, title: parts.join(" · ") }];
+}
 
 interface Props {
   session: SessionInfo | null;
@@ -310,6 +329,8 @@ let composerFocusedOnPageLoad = false;
 export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onComposerReady, onToolbarFeed, onLongLivedUiFeed, onSessionStatsPanelOpen, onOpenSettings, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
+  // The footer's branch state, polled for the folder this chat runs in.
+  const branchStatus = useGitBranchStatus(session?.cwd ?? null);
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
 
   // A page load puts the caret in the main composer once it renders, as pi's TUI editor has
@@ -1571,6 +1592,7 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           sessionFooter={session ? sessionFooterFields({
             worktree: session.cwd,
             branch: session.branch,
+            branchBadges: branchStatus ? branchBadges(branchStatus, t) : undefined,
             title: session.name || session.firstMessage,
             sessionId: session.id,
           }, {

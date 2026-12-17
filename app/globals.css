@@ -1434,6 +1434,44 @@ button.extension-widget-trigger:focus-visible {
   border-right: 0;
 }
 
+/* The branch cell's state: uncommitted work, the distance from the upstream, or that both
+   agree. Colour alone never carries it: the marker's own text says which, and it is bold so
+   it reads before the muted branch name beside it. Green means level with the upstream, red
+   behind it, yellow ahead; uncommitted work takes the accent, and a branch with no upstream
+   stays dim because its distance is unknown. All four are the theme's status tokens. */
+.extension-status-badge {
+  margin-left: 5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* The branch's state leads its name, so it takes the gap on its other side. */
+.extension-status-badge.is-leading {
+  margin-left: 0;
+  margin-right: 5px;
+}
+
+.extension-status-badge.is-dirty {
+  color: var(--accent);
+}
+
+.extension-status-badge.is-ahead {
+  color: var(--warning);
+}
+
+.extension-status-badge.is-behind,
+.extension-status-badge.is-diverged {
+  color: var(--danger);
+}
+
+.extension-status-badge.is-synced {
+  color: var(--success);
+}
+
+.extension-status-badge.is-local {
+  color: var(--text-dim);
+}
+
 /* A wide screen names each part before its text; a phone keeps the row short. */
 .extension-status-emoji {
   margin-right: 5px;

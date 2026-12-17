@@ -286,13 +286,34 @@ test("a Web session footer puts PR, title and MCP first and the checkout at the 
     assert.ok(html.includes(`aria-label="${label}: ${value}"`), label);
   }
   // A wide screen names each part; the CSS hides these on a phone.
-  for (const emoji of ["🔀", "💬", "🌳", "🌿"]) {
+  for (const emoji of ["💬", "🌳"]) {
     assert.ok(html.includes(`class="extension-status-emoji" aria-hidden="true">${emoji}<`), emoji);
   }
   for (const [repo, number] of [["web", 857], ["goals", 50]]) {
     assert.ok(html.includes(`href="https://github.com/fixture/${repo}/pull/${number}">⑂ ${repo}#${number}</a>`));
   }
   assert.doesNotMatch(html, /<pre|terminal directory|39\.6M|gpt-fixture|memory result/);
+});
+
+test("the branch cell carries the checkout's state as a marker and spells it out", () => {
+  const statuses = [
+    { text: "●", tone: "dirty", title: "Uncommitted changes · 2 commits ahead of origin/main" },
+    { text: "↓3", tone: "behind", title: "3 commits behind origin/main" },
+  ];
+  const html = renderStatusBar({
+    sessionFooter: footerFields({ ...WORKTREE, branchBadges: statuses }),
+    statuses: [],
+  });
+  for (const { text, tone, title } of statuses) {
+    assert.ok(html.includes(`class="extension-status-badge is-${tone} is-leading" title="${title}"`), tone);
+    assert.ok(html.includes(`>${text}<`), text);
+  }
+  // State first, then the branch name; a branch carries no emoji of its own.
+  assert.match(html, />●<\/span><span class="extension-status-badge[^"]*"[^>]*>↓3<\/span>chore\/prompt-wrong-config<\/button>/);
+  assert.doesNotMatch(html.slice(html.indexOf("Copy git branch")), /class="extension-status-emoji"/);
+  // The row's own name says what the marker means; the marker itself is decoration.
+  assert.match(html, /aria-label="Copy git branch: chore\/prompt-wrong-config — Uncommitted changes · 2 commits ahead of origin\/main · 3 commits behind origin\/main"/);
+  assert.match(html, /title="Wrong config \/solidigm\/greptimedb\/\.worktrees\/chore-prompt-wrong-config ● ↓3 chore\/prompt-wrong-config"/);
 });
 
 test("a compact footer omits missing fields and keeps widget and command controls in the row", () => {
