@@ -817,20 +817,26 @@ export function SidebarMenu({
 export function SidebarMenuQuestion({
   heading,
   headingTitle,
+  /** Text shown verbatim in a scrollable block (git's own words), instead of notes. */
+  output,
   notes,
   confirmLabel,
   confirmDisabled = false,
   cancelLabel,
+  cancelable = true,
   sheet,
   onConfirm,
   onCancel,
 }: {
   heading: string;
   headingTitle?: string;
+  output?: string | null;
   notes: string[];
   confirmLabel: string;
   confirmDisabled?: boolean;
   cancelLabel: string;
+  /** False when the question only says why something cannot happen: its one button is the way out. */
+  cancelable?: boolean;
   sheet: boolean;
   onConfirm: () => void;
   onCancel: () => void;
@@ -838,12 +844,13 @@ export function SidebarMenuQuestion({
   return (
     <div className="sidebar-menu-question">
       <div className="sidebar-menu-header" title={headingTitle}>{heading}</div>
+      {output ? <pre className="sidebar-menu-question-output">{output}</pre> : null}
       {notes.map((note) => <p key={note} className="sidebar-menu-question-text">{note}</p>)}
       <div className="sidebar-menu-question-buttons">
         <button type="button" className="sidebar-menu-question-confirm" disabled={confirmDisabled} onClick={onConfirm}>
           {confirmLabel}
         </button>
-        {!sheet && (
+        {!sheet && cancelable && (
           <button type="button" className="sidebar-menu-question-cancel" data-sidebar-menu-autofocus="" onClick={onCancel}>
             {cancelLabel}
           </button>

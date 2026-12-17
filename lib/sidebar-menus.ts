@@ -33,7 +33,8 @@ export type SidebarMenuIcon =
   | "file"
   | "chevron"
   | "chevron-up"
-  | "chevron-down";
+  | "chevron-down"
+  | "refresh";
 
 /** What an item's action is told (`SidebarMenuSelectEvent`). */
 export interface SidebarMenuSelect {
@@ -139,6 +140,8 @@ export interface GroupMenuActions {
   openInFiles(): void;
   openInNewTab(): void;
   openInFileManager(): void;
+  /** `git pull` in the project's git root, after the warnings it may meet. */
+  updateProject(): void;
   move(anchorKey: string, position: ProjectMovePosition): void;
   /** Every group at once, open where `expanded` says so. */
   setAllExpanded(expanded: (project: SidebarProject) => boolean): void;
@@ -203,6 +206,17 @@ export function groupMenuItems(input: GroupMenuInput, actions: GroupMenuActions,
       icon: "folder-open" as const,
       onSelect: () => actions.openInFileManager(),
     }]),
+    {
+      // Keeps the menu open: this one asks first, in place of the items.
+      type: "item",
+      id: "update-project",
+      label: t("sidebar.updateProject"),
+      icon: "refresh",
+      onSelect: (event) => {
+        actions.updateProject();
+        event.keepOpen();
+      },
+    },
     { type: "separator", id: "separator-layout" },
     {
       type: "item",

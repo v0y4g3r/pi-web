@@ -172,6 +172,8 @@ import {
   TrashIcon,
   UploadIcon,
 } from "./SidebarIcons";
+import { pullFoundNothing } from "@/lib/git-pull";
+import { readJsonBody } from "@/lib/fetch-json";
 import { errorMessage } from "@/lib/errors";
 
 interface FileManagerAvailability {
@@ -355,11 +357,19 @@ type SessionRow = Extract<SidebarRow, { kind: "session" }>;
  */
 type SidebarMenuState =
   | { kind: "row"; row: SessionRow; anchor: SidebarMenuAnchor; opener: HTMLElement | null }
-  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
+  | { kind: "group"; project: SidebarProject; olderCount: number; allCount: number; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean; pull?: ProjectPullPhase }
   | { kind: "archive-group"; project: SidebarProject; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: boolean }
   | { kind: "archive"; anchor: SidebarMenuAnchor; opener: HTMLElement; askDelete?: ArchiveDeleteScope }
   /** The files' Upload key: files, or a folder with its subfolders. */
   | { kind: "upload"; anchor: SidebarMenuAnchor; opener: HTMLElement };
+
+/**
+ * A project's "Update project" in place of its menu items: the pull running, or
+ * git's own words when it failed.
+ */
+type ProjectPullPhase =
+  | { phase: "running" }
+  | { phase: "failed"; message: string };
 
 /** "Archive sessions older than 7 days" in a project's menu. */
 const ARCHIVE_OLDER_THAN_MS = 7 * 24 * 60 * 60 * 1000;
@@ -404,6 +414,7 @@ const MENU_ICONS: Record<SidebarMenuIcon, ReactNode> = {
   chevron: <ChevronIcon />,
   "chevron-up": <ChevronIcon className="sidebar-icon-up" />,
   "chevron-down": <ChevronIcon className="sidebar-icon-down" />,
+  refresh: <RefreshIcon />,
 };
 
 function withMenuIcons(entries: readonly SidebarMenuEntry[]): SidebarMenuItem[] {
@@ -2306,6 +2317,39 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
     setMenu((current) => (current?.kind === "group" && current.project.key === projectKey ? { ...current, askDelete } : current));
   }, []);
 
+  // "Update project": `git pull` in the project's folder, nothing checked in
+  // front of it. git's refusal is the answer the menu shows, in its own words.
+  // One per project at a time (`pullRunsRef`): a second click while git runs
+  // does nothing.
+  const pullRunsRef = useRef(new Set<string>());
+  const setGroupPull = useCallback((projectKey: string, pull: ProjectPullPhase | undefined) => {
+    setMenu((current) => (current?.kind === "group" && current.project.key === projectKey ? { ...current, pull } : current));
+  }, []);
+  const startProjectPull = useCallback(async (project: SidebarProject) => {
+    if (pullRunsRef.current.has(project.key)) return;
+    pullRunsRef.current.add(project.key);
+    setGroupPull(project.key, { phase: "running" });
+    try {
+      const response = await fetch("/api/git/pull", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ cwd: project.root }),
+      });
+      const body = await readJsonBody<{ result?: { ok: boolean; message: string }; error?: string }>(response);
+      const result = body.result;
+      if (!result?.ok) {
+        setGroupPull(project.key, { phase: "failed", message: result?.message ?? body.error ?? `HTTP ${response.status}` });
+        return;
+      }
+      setMenu(null);
+      showToast(t(pullFoundNothing(result.message) ? "sidebar.pullUpToDateToast" : "sidebar.pullUpdatedToast", { name: project.name }));
+    } catch (error) {
+      setGroupPull(project.key, { phase: "failed", message: errorMessage(error) });
+    } finally {
+      pullRunsRef.current.delete(project.key);
+    }
+  }, [setGroupPull, showToast, t]);
+
   const deletingRunsRef = useRef(new Set<string>());
   const deleteFamilyIds = useCallback(async (runKey: string, ids: readonly string[], focusTarget: () => HTMLElement | null): Promise<string[]> => {
     if (ids.length === 0 || deletingRunsRef.current.has(runKey)) return [];
@@ -2637,6 +2681,7 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
       archiveOlder: () => archiveOlderSessions(project),
       archiveAll: () => archiveAllSessions(project),
       viewArchived: () => openArchiveView(project.key),
+      updateProject: () => { void startProjectPull(project); },
       askDelete: () => askProjectDelete(project.key, true),
     }, t);
     if (menu.askDelete) {
@@ -2646,7 +2691,30 @@ export function SessionSidebar({ selectedSessionId, mainChatVisible = true, visi
         () => askProjectDelete(project.key, false),
       );
     }
-    menuWidth = 264;
+    if (menu.pull) {
+      const pull = menu.pull;
+      menuWidth = 300;
+      menuBody = (
+        <SidebarMenuQuestion
+          heading={pull.phase === "running"
+            ? t("sidebar.pullPulling", { name: project.name })
+            : t("sidebar.pullFailedHeading")}
+          headingTitle={project.root}
+          // git's own words, line for line: a failing pull explains itself better than we could.
+          output={pull.phase === "failed" ? pull.message : null}
+          notes={[]}
+          // The one way out. Not "Cancel": a sheet draws its own Cancel below the body.
+          confirmLabel={t("common.ok")}
+          cancelLabel={t("sidebar.cancel")}
+          cancelable={false}
+          sheet={isMobile}
+          onConfirm={() => setGroupPull(project.key, undefined)}
+          onCancel={() => setGroupPull(project.key, undefined)}
+        />
+      );
+    } else {
+      menuWidth = 264;
+    }
   } else if (menu?.kind === "archive-group") {
     const project = archiveGroups.find((row) => row.project.key === menu.project.key)?.project ?? menu.project;
     const scope = { projectKey: project.key };

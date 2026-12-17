@@ -850,6 +850,23 @@ html[data-keyboard-open] .sidebar-sheet {
   line-height: 1.4;
 }
 
+/* git's own words: kept line for line, scrolling inside the question rather than
+   pushing its buttons off a short menu. */
+.sidebar-menu-question-output {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  max-height: 220px;
+  overflow: auto;
+  border-radius: 6px;
+  background: var(--tool-bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .sidebar-menu-question-buttons {
   display: flex;
   gap: 6px;
