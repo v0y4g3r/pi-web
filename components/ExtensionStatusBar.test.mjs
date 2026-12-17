@@ -273,7 +273,7 @@ test("a Web session footer puts PR, title and MCP first and the checkout at the 
     ],
   });
   // Left: the session's PRs, its title, other statuses. Right: where it runs.
-  assert.match(html, /aria-label="⑂ web#857 ⑂ goals#50 Wrong config 🔌 MCP: 1 server enabled \/solidigm\/greptimedb\/\.worktrees\/chore-prompt-wrong-config chore\/prompt-wrong-config"/);
+  assert.match(html, /aria-label="web#857 goals#50 Wrong config 🔌 MCP: 1 server enabled \/solidigm\/greptimedb\/\.worktrees\/chore-prompt-wrong-config chore\/prompt-wrong-config"/);
   const end = html.indexOf('<span class="extension-status-end">');
   assert.ok(end > html.indexOf("Wrong config"), "the session's side comes first");
   assert.match(html.slice(end), new RegExp(`${WORKTREE.worktree}.*${WORKTREE.branch}`));
@@ -286,13 +286,16 @@ test("a Web session footer puts PR, title and MCP first and the checkout at the 
     assert.ok(html.includes(`aria-label="${label}: ${value}"`), label);
   }
   // A wide screen names each part; the CSS hides these on a phone.
+  // The PR cell keeps the extension's own text; no emoji is added before it.
+  assert.match(html, /<span class="extension-status-item"><span><a target="_blank"/);
   for (const emoji of ["💬", "🌳"]) {
     assert.ok(html.includes(`class="extension-status-emoji" aria-hidden="true">${emoji}<`), emoji);
   }
   for (const [repo, number] of [["web", 857], ["goals", 50]]) {
-    assert.ok(html.includes(`href="https://github.com/fixture/${repo}/pull/${number}">⑂ ${repo}#${number}</a>`));
+    assert.ok(html.includes(`href="https://github.com/fixture/${repo}/pull/${number}">${repo}#${number}</a>`));
   }
   assert.doesNotMatch(html, /<pre|terminal directory|39\.6M|gpt-fixture|memory result/);
+  assert.doesNotMatch(html, /⑂/, 'the PR link keeps its text, without the branch glyph');
 });
 
 test("the branch cell carries the checkout's state as a marker and spells it out", () => {

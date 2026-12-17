@@ -131,13 +131,17 @@ function sessionFooterCells(
     const found = fields.find((entry) => entry.kind === kind);
     return found ? [{ kind: "field", field: found }] : [];
   };
-  // Pick the status keys the extensions publish rather than guessing from their text.
+  // Pick the status keys the extensions publish rather than guessing from their text. A PR
+  // link's label starts with the branch glyph pi-pr-status gives it (`⑂ owner/repo#12`); the
+  // footer has a branch of its own, so the glyph goes and the link keeps its text.
   const summary = (key: string): StatusCell[] => {
     const status = statuses.find((item) => item.key === key);
     if (!status) return [];
     const text = status.text.replace(/[\r\n]+/g, " ");
-    return buildExtensionStatusCells([{ ...status, text }]).map((cell) =>
-      cell.kind === "text" && key === "github-pr" ? { ...cell, icon: "🔀" } : cell);
+    return buildExtensionStatusCells([{
+      ...status,
+      text: key === "github-pr" ? text.replace(/\u2442\s*/g, "") : text,
+    }]);
   };
   return {
     leading: [
